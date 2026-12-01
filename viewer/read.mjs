@@ -126,3 +126,23 @@ export function readMarkers(root) {
   }
   return { markers, mentions };
 }
+
+/** `anyone` is the one reserved actor: a use case that does not tell roles apart. Every other actor is shown as written. */
+export const actorLabel = (actor) => (actor === "anyone" ? "Siapa saja" : actor ?? "?");
+
+/** Actors with their use case counts, and the likely mistakes: a non-text actor, one used once (a typo?), or two spellings of one name. */
+export function actorsOf(useCases) {
+  const warnings = [];
+  const counts = new Map();
+  for (const u of useCases) {
+    const actor = u.data.actor;
+    if (typeof actor !== "string" || actor.trim() === "") { warnings.push(`${u.name}: actor harus satu teks, bukan ${actor === undefined ? "kosong" : JSON.stringify(actor)}`); continue; }
+    counts.set(actor, (counts.get(actor) ?? 0) + 1);
+  }
+  const normal = (name) => name.toLowerCase().replace(/\s+/g, " ").trim();
+  const byNormal = new Map();
+  for (const name of counts.keys()) byNormal.set(normal(name), [...(byNormal.get(normal(name)) ?? []), name]);
+  for (const names of byNormal.values()) if (names.length > 1) warnings.push(`aktor ditulis dengan beberapa ejaan: ${names.map((n) => `"${n}"`).join(", ")}`);
+  if (counts.size > 1) for (const [name, n] of counts) if (n === 1 && name !== "anyone") warnings.push(`aktor "${name}" hanya dipakai satu use case; salah ketik?`);
+  return { counts, warnings };
+}

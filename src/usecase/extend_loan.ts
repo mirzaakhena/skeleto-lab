@@ -7,7 +7,7 @@ export type ExtendLoan = (request: ExtendLoanRequest) => Promise<ExtendLoanRespo
  *
  * Menambah masa pinjam sekali sebelum jatuh tempo.
  *
- * @UseCase {"actor": "member", "transitions": [{"state": "LoanStage", "from": "Borrowed", "to": "Borrowed"}]}
+ * @UseCase {"actor": "Anggota", "transitions": [{"state": "LoanStage", "from": "Borrowed", "to": "Borrowed"}]}
  */
 export function implExtendLoan(): ExtendLoan {
   // TechDebt Planned Loans: perpanjangan belum dibangun; aturan berapa kali dan berapa hari belum diputuskan.

@@ -1,5 +1,5 @@
 // View 4: the sequence of every use case: who calls it, which gateways it calls in the order they are written, and the state it leaves behind.
-import { readApp } from "./read.mjs";
+import { actorLabel, readApp } from "./read.mjs";
 import { baseCss } from "./style.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -28,7 +28,7 @@ function sequence(useCase) {
     messages.push({ from: "usecase", to: key, text: `${call.method}()`, solid: true });
   }
   messages.push({ from: "usecase", to: "actor", text: outcome(useCase) || "hasil", solid: false });
-  const people = [{ key: "actor", label: useCase.data.actor ?? "?", sub: "aktor" }, { key: "usecase", label: useCase.name.replace(/^impl/, ""), sub: "use case" }, ...used.map((u) => ({ key: u.key, label: u.label, sub: u.system ? `sistem: ${u.system}` : u.key }))];
+  const people = [{ key: "actor", label: actorLabel(useCase.data.actor), sub: "aktor" }, { key: "usecase", label: useCase.name.replace(/^impl/, ""), sub: "use case" }, ...used.map((u) => ({ key: u.key, label: u.label, sub: u.system ? `sistem: ${u.system}` : u.key }))];
   const x = new Map(people.map((p, i) => [p.key, PAD + i * COL + COL / 2 - 20]));
   const height = TOP + BOX_H + (messages.length + 1) * STEP + 20, width = PAD * 2 + people.length * COL - 40;
   const boxes = people.map((p) => `<g class="node"><rect x="${x.get(p.key) - 100}" y="${TOP}" width="200" height="${BOX_H}" rx="10"/><text x="${x.get(p.key)}" y="${TOP + 22}" text-anchor="middle" class="title">${esc(p.label.length > 28 ? `${p.label.slice(0, 27)}…` : p.label)}</text><text x="${x.get(p.key)}" y="${TOP + 39}" text-anchor="middle" class="id">${esc(p.sub)}</text></g><line x1="${x.get(p.key)}" y1="${TOP + BOX_H}" x2="${x.get(p.key)}" y2="${height - 10}" class="life"/>`);

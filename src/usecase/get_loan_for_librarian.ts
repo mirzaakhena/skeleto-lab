@@ -10,7 +10,7 @@ export type GetLoanForLibrarian = (request: GetLoanForLibrarianRequest) => Promi
  *
  * Pustakawan melihat siapa meminjam buku apa dan di tahap mana.
  *
- * @UseCase {"actor": "librarian"}
+ * @UseCase {"actor": "Pustakawan"}
  */
 export function implGetLoanForLibrarian(loans: LoanGateway): GetLoanForLibrarian {
   return async ({ loanId, now }) => {

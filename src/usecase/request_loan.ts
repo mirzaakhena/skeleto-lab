@@ -11,7 +11,7 @@ export type RequestLoan = (request: RequestLoanRequest) => Promise<RequestLoanRe
  *
  * Anggota meminta sebuah buku yang sedang tersedia; pustakawan yang menyetujuinya kemudian.
  *
- * @UseCase {"actor": "member", "transitions": [{"state": "LoanStage", "from": null, "to": "Requested", "main": true}]}
+ * @UseCase {"actor": "Anggota", "transitions": [{"state": "LoanStage", "from": null, "to": "Requested", "main": true}]}
  */
 export function implRequestLoan(loans: LoanGateway): RequestLoan {
   return async ({ loanId, bookId, memberId, now }) => {

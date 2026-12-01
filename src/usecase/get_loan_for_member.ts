@@ -10,7 +10,7 @@ export type GetLoanForMember = (request: GetLoanForMemberRequest) => Promise<Get
  *
  * Anggota hanya melihat tahap dan jatuh tempo peminjamannya sendiri.
  *
- * @UseCase {"actor": "member"}
+ * @UseCase {"actor": "Anggota"}
  */
 export function implGetLoanForMember(loans: LoanGateway): GetLoanForMember {
   return async ({ loanId, memberId, now }) => {
