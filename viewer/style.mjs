@@ -10,7 +10,13 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px}dt{font-weigh
 `;
 
 /** The look of a wired diagram (wires.mjs): paper with a grid, boxes with a hard shadow, and the four wire kinds. */
-export const wireCss = `
+/** The frame that pans and zooms (panZoomScript): a stage inside a canvas, and the toolbar over it. */
+export const panZoomCss = `
+.canvas{position:relative;overflow:hidden;cursor:grab;user-select:none;touch-action:none}.canvas.dragging{cursor:grabbing}.stage{transform-origin:0 0;width:max-content}.stage svg{display:block}
+.toolbar{position:absolute;top:8px;right:8px;display:flex;gap:4px;z-index:2;cursor:default}.toolbar button{font:12px system-ui,sans-serif;min-width:30px;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:3px 9px;cursor:pointer}
+`;
+
+export const wireCss = `${panZoomCss}
 :root{--paper:#f3efe6;--grid:#e4dfd3;--k-main:#5d9a3a;--k-use:#4a72b8;--k-timed:#b45309;--k-planned:#8a8f98}
 @media (prefers-color-scheme:dark){:root{--paper:#1a1e25;--grid:#232831;--k-main:#8cc66a;--k-use:#7fa4e6;--k-timed:#f0a85c;--k-planned:#7a828d}}
 .canvas{background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
@@ -21,8 +27,6 @@ svg text{fill:var(--fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}.c
 .k-main .wire{stroke:var(--k-main)}.k-use .wire{stroke:var(--k-use)}.k-timed .wire{stroke:var(--k-timed);stroke-dasharray:6 4}.k-planned .wire{stroke:var(--k-planned);stroke-dasharray:2 4}
 .m-main{fill:var(--k-main)}.m-use{fill:var(--k-use)}.m-timed{fill:var(--k-timed)}.m-planned{fill:var(--k-planned)}
 .e .no{fill:var(--node);stroke-width:1.5}.k-main .no{stroke:var(--k-main)}.k-use .no{stroke:var(--k-use)}.k-timed .no{stroke:var(--k-timed)}.k-planned .no{stroke:var(--k-planned)}.notext{font-size:10px;font-weight:800}
-.canvas{position:relative;overflow:hidden;cursor:grab;user-select:none;touch-action:none}.canvas.dragging{cursor:grabbing}.stage{transform-origin:0 0;width:max-content}.stage svg{display:block}
-.toolbar{position:absolute;top:8px;right:8px;display:flex;gap:4px;z-index:2;cursor:default}.toolbar button{font:12px system-ui,sans-serif;min-width:30px;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:3px 9px;cursor:pointer}
 svg.focus .e{opacity:.13}svg.focus .e.on{opacity:1}svg.focus .e.on .wire{stroke-width:2.8}svg.focus .snode{opacity:.45}svg.focus .snode.hot{opacity:1}
 `;
 
@@ -40,31 +44,39 @@ export const focusScript = `
   host.addEventListener("mouseleave", clear);
 })();`;
 
-/** Pan by dragging, zoom with the buttons or pinch (ctrl/cmd + wheel), and start fitted to the frame. Runs in the page, so it is text. */
+/**
+ * Pan by dragging, zoom with the buttons or pinch (ctrl/cmd + wheel), and start fitted to the frame. Works on every `.canvas` of the page.
+ * A frame that is hidden when the page loads (a filtered-out section) fits itself when it first gets a width; one the reader has panned or zoomed stays as left.
+ * `data-maxh` on the canvas caps its height (default 720). Runs in the page, so it is text.
+ */
 export const panZoomScript = `
 (() => {
-  const host = document.querySelector(".canvas"); const stage = host?.querySelector(".stage"); if (!stage) return;
-  let s = 1, x = 0, y = 0, moved = false, drag = null;
-  host.insertAdjacentHTML("beforeend", '<div class="toolbar"><button data-z="out" title="Perkecil">−</button><button data-z="pct" title="Ukuran asli (100%)">100%</button><button data-z="in" title="Perbesar">+</button><button data-z="fit" title="Pas dengan bingkai">pas</button></div>');
-  const bar = host.querySelector(".toolbar"), pct = bar.querySelector('[data-z="pct"]');
-  const size = () => { const svg = stage.querySelector("svg"); return svg ? { w: +svg.getAttribute("width"), h: +svg.getAttribute("height") } : { w: 1, h: 1 }; };
-  const apply = () => { stage.style.transform = "translate(" + x + "px," + y + "px) scale(" + s + ")"; pct.textContent = Math.round(s * 100) + "%"; };
-  const zoomAt = (factor, px, py) => { const ns = Math.min(3, Math.max(0.2, s * factor)); x = px - (px - x) * (ns / s); y = py - (py - y) * (ns / s); s = ns; apply(); };
-  const fit = () => { const { w, h } = size(); s = Math.min(1, (host.clientWidth - 8) / w); x = 4; y = 4; host.style.height = Math.min(Math.max(h * s + 8, 220), 720) + "px"; apply(); };
-  bar.addEventListener("pointerdown", (e) => e.stopPropagation());
-  bar.addEventListener("click", (e) => {
-    const z = e.target.dataset.z; if (!z) return; const cx = host.clientWidth / 2, cy = host.clientHeight / 2;
-    if (z === "in") zoomAt(1.25, cx, cy); else if (z === "out") zoomAt(0.8, cx, cy); else if (z === "pct") { zoomAt(1 / s, cx, cy); } else fit();
-  });
-  host.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; drag = { px: e.clientX, py: e.clientY, x, y }; moved = false; });
-  window.addEventListener("pointermove", (e) => {
-    if (drag === null) return; const dx = e.clientX - drag.px, dy = e.clientY - drag.py;
-    if (!moved && Math.hypot(dx, dy) < 4) return; moved = true; host.classList.add("dragging"); x = drag.x + dx; y = drag.y + dy; apply();
-  });
-  window.addEventListener("pointerup", () => { drag = null; host.classList.remove("dragging"); });
-  // a drag is not a click: without this, letting go over a box head would fold it
-  host.addEventListener("click", (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
-  host.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = host.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-  window.addEventListener("resize", fit);
-  fit();
+  const init = (host) => {
+    const stage = host.querySelector(".stage"); if (!stage) return;
+    let s = 1, x = 0, y = 0, moved = false, drag = null, touched = false;
+    host.insertAdjacentHTML("beforeend", '<div class="toolbar"><button data-z="out" title="Perkecil">−</button><button data-z="pct" title="Ukuran asli (100%)">100%</button><button data-z="in" title="Perbesar">+</button><button data-z="fit" title="Pas dengan bingkai">pas</button></div>');
+    const bar = host.querySelector(".toolbar"), pct = bar.querySelector('[data-z="pct"]');
+    const size = () => { const svg = [...stage.querySelectorAll("svg")].find((v) => v.getClientRects().length > 0); return svg ? { w: +svg.getAttribute("width"), h: +svg.getAttribute("height") } : { w: 1, h: 1 }; };
+    const apply = () => { stage.style.transform = "translate(" + x + "px," + y + "px) scale(" + s + ")"; pct.textContent = Math.round(s * 100) + "%"; };
+    const zoomAt = (factor, px, py) => { touched = true; const ns = Math.min(3, Math.max(0.2, s * factor)); x = px - (px - x) * (ns / s); y = py - (py - y) * (ns / s); s = ns; apply(); };
+    const fit = () => { if (host.clientWidth < 50) return; touched = false; const { w, h } = size(); s = Math.min(1, (host.clientWidth - 8) / w); x = 4; y = 4; host.style.height = Math.min(Math.max(h * s + 8, 220), +(host.dataset.maxh || 720)) + "px"; apply(); };
+    host._fit = () => { if (!touched) fit(); };
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    bar.addEventListener("click", (e) => {
+      const z = e.target.dataset.z; if (!z) return; const cx = host.clientWidth / 2, cy = host.clientHeight / 2;
+      if (z === "in") zoomAt(1.25, cx, cy); else if (z === "out") zoomAt(0.8, cx, cy); else if (z === "pct") zoomAt(1 / s, cx, cy); else fit();
+    });
+    host.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; drag = { px: e.clientX, py: e.clientY, x, y }; moved = false; });
+    window.addEventListener("pointermove", (e) => {
+      if (drag === null) return; const dx = e.clientX - drag.px, dy = e.clientY - drag.py;
+      if (!moved && Math.hypot(dx, dy) < 4) return; moved = true; touched = true; host.classList.add("dragging"); x = drag.x + dx; y = drag.y + dy; apply();
+    });
+    window.addEventListener("pointerup", () => { drag = null; host.classList.remove("dragging"); });
+    // a drag is not a click: without this, letting go over a box head would fold it
+    host.addEventListener("click", (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    host.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = host.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    new ResizeObserver(() => host._fit()).observe(host);
+    fit();
+  };
+  document.querySelectorAll(".canvas").forEach(init);
 })();`;
