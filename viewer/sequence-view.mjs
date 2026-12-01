@@ -106,31 +106,45 @@ const distinct = (pick) => [...new Set(app.useCases.flatMap((u) => pick(facts.ge
 const entityTitle = (name) => app.entities.find((e) => e.name === name)?.title || name;
 const stateTitle = (name) => app.states.find((s) => s.name === name)?.title || name;
 const option = (value, text) => `<option value="${esc(value)}">${esc(text ?? value)}</option>`;
-const filters = `<div class="filters"><input id="q" type="search" placeholder="Cari use case"><select id="f-actor"><option value="">Semua aktor</option>${distinct((f) => [f.actor]).map((a) => option(a)).join("")}</select><select id="f-entity"><option value="">Semua entity</option>${distinct((f) => f.entities).map((e) => option(e, entityTitle(e))).join("")}</select><select id="f-state"><option value="">Semua keadaan</option>${distinct((f) => f.states).map((v) => option(v, stateTitle(v))).join("")}</select><select id="f-system"><option value="">Semua sistem luar</option>${distinct((f) => f.systems).map((v) => option(v)).join("")}</select><select id="f-status"><option value="">Semua status</option><option value="built">Sudah dibangun</option><option value="planned">Belum dibangun</option></select><label class="muted"><input id="f-domain" type="checkbox" checked> logika domain</label><span id="count" class="muted"></span></div>`;
+const filters = `<div class="filters"><button id="prev" title="Use case sebelumnya">←</button><select id="pick" title="Pilih use case"></select><button id="next" title="Use case berikutnya">→</button><input id="q" type="search" placeholder="Cari use case"><select id="f-actor"><option value="">Semua aktor</option>${distinct((f) => [f.actor]).map((a) => option(a)).join("")}</select><select id="f-entity"><option value="">Semua entity</option>${distinct((f) => f.entities).map((e) => option(e, entityTitle(e))).join("")}</select><select id="f-state"><option value="">Semua keadaan</option>${distinct((f) => f.states).map((v) => option(v, stateTitle(v))).join("")}</select><select id="f-system"><option value="">Semua sistem luar</option>${distinct((f) => f.systems).map((v) => option(v)).join("")}</select><select id="f-status"><option value="">Semua status</option><option value="built">Sudah dibangun</option><option value="planned">Belum dibangun</option></select><label class="muted"><input id="f-domain" type="checkbox" checked> logika domain</label><span id="count" class="muted"></span></div>`;
 const script = `(() => {
   const sections = [...document.querySelectorAll("section[data-actor]")], q = document.getElementById("q"), count = document.getElementById("count");
+  const pick = document.getElementById("pick"), prev = document.getElementById("prev"), next = document.getElementById("next");
   const val = (id) => document.getElementById(id).value, has = (list, v) => v === "" || list.split("|").includes(v);
-  const apply = () => {
-    let n = 0;
-    for (const el of sections) {
-      const text = (el.dataset.text || "").toLowerCase();
-      const ok = (q.value === "" || text.includes(q.value.toLowerCase())) && (val("f-actor") === "" || el.dataset.actor === val("f-actor")) && has(el.dataset.entities, val("f-entity")) && has(el.dataset.states, val("f-state")) && has(el.dataset.systems, val("f-system")) && (val("f-status") === "" || el.dataset.status === val("f-status"));
-      el.hidden = !ok; if (ok) n++;
-    }
-    count.textContent = n + " dari " + sections.length + " use case";
+  const passes = (el) => (q.value === "" || (el.dataset.text || "").toLowerCase().includes(q.value.toLowerCase())) && (val("f-actor") === "" || el.dataset.actor === val("f-actor")) && has(el.dataset.entities, val("f-entity")) && has(el.dataset.states, val("f-state")) && has(el.dataset.systems, val("f-system")) && (val("f-status") === "" || el.dataset.status === val("f-status"));
+  const wanted = () => decodeURIComponent(location.hash.slice(1));
+  let current = sections.some((el) => el.id === wanted()) ? wanted() : sections[0]?.id;
+  const clearFilters = () => { q.value = ""; document.querySelectorAll(".filters select:not(#pick)").forEach((e) => { e.value = ""; }); };
+  // One use case at a time: the list above decides which ones can be picked, and the diagram shows the picked one.
+  const render = () => {
+    const list = sections.filter(passes);
+    if (!list.some((el) => el.id === current)) current = list[0]?.id;
+    count.textContent = list.length + " dari " + sections.length + " use case";
+    pick.replaceChildren(...list.map((el) => { const o = document.createElement("option"); o.value = el.id; o.textContent = el.dataset.title; return o; }));
+    pick.value = current ?? "";
+    const i = list.findIndex((el) => el.id === current);
+    prev.disabled = i <= 0; next.disabled = i < 0 || i >= list.length - 1;
+    sections.forEach((el) => { el.hidden = el.id !== current; });
+    document.querySelectorAll(".canvas").forEach((h) => h._fit && h._fit());
+    document.dispatchEvent(new Event("sequence-shown"));
   };
-  document.querySelectorAll(".filters select, #q").forEach((el) => el.addEventListener("input", apply));
+  const go = (id) => { if (id) location.hash = id; };
+  const neighbour = (d) => { const list = sections.filter(passes), i = list.findIndex((el) => el.id === current); return list[i + d]?.id; };
+  document.querySelectorAll(".filters select:not(#pick), #q").forEach((el) => el.addEventListener("input", render));
+  pick.addEventListener("input", () => go(pick.value));
+  prev.addEventListener("click", () => go(neighbour(-1)));
+  next.addEventListener("click", () => go(neighbour(1)));
   document.getElementById("f-domain").addEventListener("input", (e) => { document.body.classList.toggle("nodomain", !e.target.checked); document.querySelectorAll(".canvas").forEach((h) => h._fit && h._fit()); });
-  apply();
-  // a link to one use case must not land on a hidden one
-  if (location.hash) { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t && t.hidden) { q.value = ""; document.querySelectorAll(".filters select").forEach((e) => { e.value = ""; }); apply(); t.scrollIntoView(); } }
+  // a link from the menu or from another page picks a use case; if the filters hide it, they are cleared
+  window.addEventListener("hashchange", () => { const id = wanted(); const el = sections.find((x) => x.id === id); if (!el) return; if (!passes(el)) clearFilters(); current = id; render(); window.scrollTo(0, 0); });
+  render();
 })();`;
 
-const section = (u) => `<section id="${esc(u.name)}" data-actor="${esc(facts.get(u.name).actor)}" data-entities="${esc(facts.get(u.name).entities.join("|"))}" data-states="${esc(facts.get(u.name).states.join("|"))}" data-systems="${esc(facts.get(u.name).systems.join("|"))}" data-status="${u.planned ? "planned" : "built"}" data-text="${esc(`${u.title} ${u.name}`)}"><h2>${esc(u.title)} <span class="muted id">${esc(u.name)}</span></h2><p class="sub">${esc(u.description)}${u.planned ? ' <b class="plan">(belum dibangun)</b>' : ""}</p><div class="canvas" data-maxh="1100"><div class="stage"><div class="v-domain">${sequence(u, u.flow)}</div>${callsOf(u.flow).some((c) => c.domain) ? `<div class="v-plain">${sequence(u, withoutDomain(u.flow))}</div>` : ""}</div></div>${u.calls.length === 0 && !u.planned ? '<p class="muted">Tidak memanggil gateway.</p>' : ""}</section>`;
+const section = (u) => `<section id="${esc(u.name)}" data-actor="${esc(facts.get(u.name).actor)}" data-entities="${esc(facts.get(u.name).entities.join("|"))}" data-states="${esc(facts.get(u.name).states.join("|"))}" data-systems="${esc(facts.get(u.name).systems.join("|"))}" data-status="${u.planned ? "planned" : "built"}" data-title="${esc(u.title)}" data-text="${esc(`${u.title} ${u.name}`)}"><h2>${esc(u.title)} <span class="muted id">${esc(u.name)}</span></h2><p class="sub">${esc(u.description)}${u.planned ? ' <b class="plan">(belum dibangun)</b>' : ""}</p><div class="canvas" data-maxh="1100"><div class="stage"><div class="v-domain">${sequence(u, u.flow)}</div>${callsOf(u.flow).some((c) => c.domain) ? `<div class="v-plain">${sequence(u, withoutDomain(u.flow))}</div>` : ""}</div></div>${u.calls.length === 0 && !u.planned ? '<p class="muted">Tidak memanggil gateway.</p>' : ""}</section>`;
 
 const css = `${baseCss}${panZoomCss}:root{--dom:#7a5fb0}@media (prefers-color-scheme:dark){:root{--dom:#b79cf0}}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:13px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
 .frame rect{fill:none;stroke:var(--muted);stroke-width:1.2}.frame .tab{fill:var(--node);stroke:var(--muted);stroke-width:1.2}.frame .tabtext{font-weight:700;font-size:11px}.cond{fill:var(--muted);font-size:11.5px}.sep line{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:6 4}.note rect{fill:var(--node);stroke:var(--line);stroke-width:1.2}.note text{font-size:11.5px}.note.jump rect{stroke-dasharray:3 3}.life{stroke:var(--line);stroke-width:1.4;stroke-dasharray:4 4}.msg path{fill:none;stroke:var(--accent);stroke-width:1.8}.msg text{fill:var(--accent)}.msg.ret path{stroke:var(--muted);stroke-dasharray:5 4}.msg.ret text{fill:var(--muted)}
-.node.dom rect{stroke:var(--dom)}.msg.dom path{stroke:var(--dom)}.msg.dom text{fill:var(--dom)}.stage .v-plain{display:none}body.nodomain .v-plain{display:block}body.nodomain .v-domain:not(:only-child){display:none}.msg.ret.err path,.msg.err path{stroke:var(--timed)}.msg.ret.err text,.msg.err text{fill:var(--timed)}.muted{color:var(--muted)}.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;position:sticky;top:var(--nav-h);background:var(--bg);padding:8px 0;z-index:3}.filters input,.filters select{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px}.filters input{min-width:220px}section[hidden]{display:none}h2 .id{font-size:13px;font-weight:400}.plan{color:var(--plan)}section{margin-top:12px}`;
+.node.dom rect{stroke:var(--dom)}.msg.dom path{stroke:var(--dom)}.msg.dom text{fill:var(--dom)}.stage .v-plain{display:none}body.nodomain .v-plain{display:block}body.nodomain .v-domain:not(:only-child){display:none}.msg.ret.err path,.msg.err path{stroke:var(--timed)}.msg.ret.err text,.msg.err text{fill:var(--timed)}.muted{color:var(--muted)}.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;position:sticky;top:var(--nav-h);background:var(--bg);padding:8px 0;z-index:3}.filters input,.filters select{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px}.filters input{min-width:200px}.filters #pick{min-width:260px;max-width:420px}.filters button{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px;cursor:pointer}.filters button:disabled{opacity:.4;cursor:default}section[hidden]{display:none}h2 .id{font-size:13px;font-weight:400}.plan{color:var(--plan)}section{margin-top:12px}`;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/sequence.html`, `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sequence use case</title><style>${css}</style></head><body>${navBar(root, app, "sequence")}<main><h1>Sequence use case</h1><p class="sub">Dibaca dari kode: panggilan ke gateway, percabangan (<code>if</code>, <code>else</code>) dan perulangan (<code>for</code>, <code>while</code>), dengan kata-kata dari komentar <code>// Step:</code>. Panggilan ke fungsi domain (di entity) tampil sebagai pesan berwarna ungu, dan bisa disembunyikan. Pola lain (try, switch) belum diikuti.</p>${filters}${app.useCases.map(section).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}<script>${script}${panZoomScript}</script></main></body></html>`);
 console.log(`${outDir}/sequence.html: ${app.useCases.length} use case`);

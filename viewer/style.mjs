@@ -19,6 +19,9 @@ nav.top .pill{display:inline-block;margin-left:6px;min-width:18px;padding:0 6px;
 nav.top details{position:relative}
 nav.top details>div{position:absolute;top:calc(100% + 4px);left:0;min-width:240px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--node);box-shadow:0 6px 20px rgba(0,0,0,.12);display:flex;flex-direction:column}
 nav.top details>div a{display:block}
+nav.top details>div.tall{max-height:70vh;overflow-y:auto;min-width:300px}
+nav.top details>div h4{margin:8px 12px 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+nav.top details>div h4:first-child{margin-top:4px}
 section{scroll-margin-top:calc(var(--nav-h) + 70px)}
 `;
 
