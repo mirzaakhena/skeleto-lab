@@ -1,0 +1,33 @@
+import type { Loan } from "./loan.js";
+
+/**
+ * Buku
+ *
+ * Satu eksemplar fisik di rak perpustakaan.
+ *
+ * @Entity {"invariants": ["Satu buku hanya dipinjam satu orang pada satu waktu"]}
+ */
+export type Book = {
+  readonly id: string;
+  /** Judul buku */
+  readonly title: string;
+};
+
+/**
+ * Ketersediaan buku
+ *
+ * Dihitung dari peminjaman yang sedang berjalan, tidak disimpan.
+ *
+ * @State {"entity": "Book"}
+ */
+export type BookAvailability =
+  /** Tersedia */
+  | "Available"
+
+  /** Sedang dipinjam */
+  | "OnLoan";
+
+/** Ketersediaan sebuah buku menurut peminjaman yang diberikan: sedang dipinjam selama ada peminjaman yang belum dikembalikan. */
+export function bookAvailabilityOf(book: Book, loans: readonly Loan[]): BookAvailability {
+  return loans.some((loan) => loan.bookId === book.id && loan.returnedAt === undefined && loan.approvedAt !== undefined) ? "OnLoan" : "Available";
+}

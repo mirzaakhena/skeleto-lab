@@ -1,0 +1,13 @@
+{
+  "name": "skeleto-lab",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experimental small library-loan app that exercises Skeleto's planned markers and a prototype viewer",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
