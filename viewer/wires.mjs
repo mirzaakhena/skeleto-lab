@@ -11,7 +11,8 @@ const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").
  * @param columns [{title}] one header per column
  */
 export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
-  const COL_W = 220, COL_GAP = 250, ROW_GAP = 40, LEFT = 60, HEAD = 56, PORT_GAP = 24, R = 9, H = 5, INSET = 36;
+  const showHeads = columns.some((c) => c.title !== "");
+  const COL_W = 220, COL_GAP = 250, ROW_GAP = 40, LEFT = 60, HEAD = showHeads ? 56 : 4, PORT_GAP = 24, R = 9, H = 5, INSET = 36;
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const order = new Map(nodes.map((n, i) => [n.key, i]));
   const colOf = (key) => byKey.get(key).col;
@@ -21,7 +22,7 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
   for (const e of edges) {
     const a = colOf(e.from), b = colOf(e.to);
     // inside one column the boxes stack in discovery order, so whether a wire goes down or up is known before they are placed
-    e.route = b === a + 1 ? "next" : b > a ? "far" : b < a ? "back" : order.get(e.to) > order.get(e.from) ? "down" : "up";
+    e.route = b === a + 1 ? "next" : b > a ? "far" : b === a - 1 ? "prev" : b < a ? "back" : order.get(e.to) > order.get(e.from) ? "down" : "up";
   }
   const corridor = (r) => r === "far" || r === "back";
 
@@ -42,10 +43,10 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
     return lanes.length;
   };
   const topLanes = runLanes("far"), bottomLanes = runLanes("back");
-  const top = HEAD + 20 + topLanes * 15;
+  const top = HEAD + (showHeads ? 20 : 24) + topLanes * 15;
 
   // A box is tall enough to give every wire on its busiest side room of its own.
-  const SIDES = { next: ["r", "l"], far: ["r", "l"], back: ["l", "r"], down: ["r", "r"], up: ["l", "l"] };
+  const SIDES = { next: ["r", "l"], far: ["r", "l"], prev: ["l", "r"], back: ["l", "r"], down: ["r", "r"], up: ["l", "l"] };
   const sideCount = {};
   for (const e of edges) {
     const [so, si] = SIDES[e.route];
@@ -56,7 +57,7 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
   const colY = columns.map(() => top);
   for (const n of nodes) {
     const c = sideCount[n.key] || { l: 0, r: 0 };
-    const h = Math.max((Math.max(c.l, c.r) + 1) * PORT_GAP, n.badges.length ? 76 : 58);
+    const h = Math.max((Math.max(c.l, c.r) + 1) * PORT_GAP, n.h ?? (n.badges.length ? 76 : 58));
     pos[n.key] = { x: colX(n.col), y: colY[n.col], w: COL_W, h };
     colY[n.col] += h + ROW_GAP;
   }
@@ -70,13 +71,19 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
   const ports = {};
   for (const e of edges) {
     const [so, si] = SIDES[e.route], toward = e.route === "far" ? -1e9 : e.route === "back" ? 1e9 : null;
-    ((ports[e.from] ||= {})[so] ||= []).push({ e, end: "out", y: toward ?? pos[e.to].y });
+    if (e.outDy === undefined) ((ports[e.from] ||= {})[so] ||= []).push({ e, end: "out", y: toward ?? pos[e.to].y });
     ((ports[e.to] ||= {})[si] ||= []).push({ e, end: "in", y: toward ?? pos[e.from].y });
   }
   for (const [key, sides] of Object.entries(ports)) for (const [side, list] of Object.entries(sides)) {
     const r = pos[key];
     list.sort((p, q) => p.y - q.y);
     list.forEach((p, i) => { p.e[p.end] = [side === "r" ? r.x + r.w : r.x, r.y + r.h * (i + 1) / (list.length + 1)]; });
+  }
+
+  // A wire that names where it leaves (a field row of an entity box) leaves exactly there.
+  for (const e of edges) if (e.outDy !== undefined) {
+    const r = pos[e.from];
+    e.out = [SIDES[e.route][0] === "r" ? r.x + r.w : r.x, r.y + Math.min(e.outDy, r.h - 6)];
   }
 
   // Each gutter holds vertical stretches, one lane each. A stretch meets the gutter's edges in stubs: on the left (L) or right (R) side, at a height.
@@ -90,6 +97,7 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
     if (e.route === "next") stretch(colOf(e.from), e, "x", [{ s: "L", y: o }, { s: "R", y: i }]);
     else if (e.route === "down") stretch(colOf(e.from), e, "x", [{ s: "L", y: o }, { s: "L", y: i }]);
     else if (e.route === "up") stretch(colOf(e.from) - 1, e, "x", [{ s: "R", y: o }, { s: "R", y: i }]);
+    else if (e.route === "prev") stretch(colOf(e.to), e, "x", [{ s: "R", y: o }, { s: "L", y: i }]); // one column back: straight through the gutter, no detour below the boxes
     else if (e.route === "far") { stretch(e.ga, e, "xa", [{ s: "L", y: o }, { s: "R", y: e.y }]); stretch(e.gb, e, "xb", [{ s: "L", y: e.y }, { s: "R", y: i }]); }
     else { stretch(e.ga, e, "xa", [{ s: "R", y: o }, { s: "L", y: e.y }]); stretch(e.gb, e, "xb", [{ s: "R", y: e.y }, { s: "L", y: i }]); }
   }
@@ -173,7 +181,7 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
   }
 
   let out = `<defs>${Object.keys(RANK).map((k) => `<marker id="sa-${k}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-${k}"/></marker>`).join("")}</defs>`;
-  columns.forEach((c, i) => {
+  if (showHeads) columns.forEach((c, i) => {
     const room = Math.floor(COL_W / 7.2), t = c.title.length > room ? `${c.title.slice(0, room - 1)}…` : c.title;
     out += `<text x="${colX(i)}" y="${30}" class="colhead"><tspan class="colno">${String(i + 1).padStart(2, "0")}</tspan> ${esc(t)}<title>${esc(c.title)}</title></text>`;
   });
@@ -187,6 +195,11 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
       ${e.no ? `<circle cx="${mid[0]}" cy="${mid[1]}" r="9.5" class="no"/><text x="${mid[0]}" y="${mid[1] + 3.5}" text-anchor="middle" class="notext">${e.no}</text>` : ""}</g>`;
   }
   for (const n of nodes) {
+    if (n.body !== undefined) {
+      const p = pos[n.key];
+      out += `<g class="snode" data-key="${esc(n.key)}" transform="translate(${p.x},${p.y})"><rect x="3" y="4" width="${p.w}" height="${p.h}" rx="10" class="shadow"/><rect width="${p.w}" height="${p.h}" rx="10" class="box"/>${n.body}</g>`;
+      continue;
+    }
     const p = pos[n.key], room = Math.floor((COL_W - 24) / 7.4), t = n.title.length > room ? `${n.title.slice(0, room - 1)}…` : n.title;
     let bx = p.x + 12;
     const badges = n.badges.map((b) => { const w = b.text.length * 6.6 + 14; const g = `<g class="bd ${b.cls}"><rect x="${bx}" y="${p.y + p.h - 26}" width="${w}" height="18" rx="9"/><text x="${bx + w / 2}" y="${p.y + p.h - 13}" text-anchor="middle">${esc(b.text)}</text></g>`; bx += w + 6; return g; }).join("");
