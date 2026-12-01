@@ -26,16 +26,25 @@ const outcome = (useCase) => [
 /** Every call in a flow, in order, wherever it sits: the lifelines of the diagram come from these. */
 const callsOf = (flow) => flow.flatMap((n) => (n.kind === "call" ? [n] : n.kind === "alt" ? n.branches.flatMap((b) => callsOf(b.body)) : n.kind === "loop" ? callsOf(n.body) : []));
 
-function sequence(useCase) {
+/** The flow without the calls on domain functions, for readers who only want the dependencies. */
+const withoutDomain = (flow) => flow.filter((n) => !(n.kind === "call" && n.domain)).map((n) => (n.kind === "alt" ? { ...n, branches: n.branches.map((b) => ({ ...b, body: withoutDomain(b.body) })) } : n.kind === "loop" ? { ...n, body: withoutDomain(n.body) } : n));
+const domainOf = (call) => app.domainFns.find((d) => d.name === call.method);
+
+function sequence(useCase, flow) {
   const used = [];
-  for (const call of callsOf(useCase.flow)) {
+  for (const call of callsOf(flow)) {
+    if (call.domain) {
+      const d = domainOf(call), key = `mod:${d?.file ?? call.method}`;
+      if (!used.some((u) => u.key === key)) used.push({ key, label: d?.module ?? "domain", sub: d?.isEntity ? "entity" : "logika domain", domain: true });
+      continue;
+    }
     const gateway = gatewayOf(useCase, call.param);
     const key = gateway?.name ?? `?${call.param}`;
     if (!used.some((u) => u.key === key)) used.push({ key, gateway, label: gateway?.title ?? call.param, system: gateway?.data.system });
   }
-  const people = [{ key: "actor", label: actorLabel(useCase.data.actor), sub: "aktor" }, { key: "usecase", label: useCase.name.replace(/^impl/, ""), sub: "use case" }, ...used.map((u) => ({ key: u.key, label: u.label, sub: u.system ? `sistem: ${u.system}` : u.key }))];
+  const people = [{ key: "actor", label: actorLabel(useCase.data.actor), sub: "aktor" }, { key: "usecase", label: useCase.name.replace(/^impl/, ""), sub: "use case" }, ...used.map((u) => ({ key: u.key, label: u.label, sub: u.domain ? u.sub : u.system ? `sistem: ${u.system}` : u.key }))];
   const x = new Map(people.map((p, i) => [p.key, PAD + i * COL + COL / 2 - 20]));
-  const keyOf = (call) => gatewayOf(useCase, call.param)?.name ?? `?${call.param}`;
+  const keyOf = (call) => (call.domain ? `mod:${domainOf(call)?.file ?? call.method}` : gatewayOf(useCase, call.param)?.name ?? `?${call.param}`);
   const left = x.get("usecase") - 100, right = Math.max(...[...x.values()]) + 100;
 
   // Walk the flow once, giving every message, note and frame its place from top to bottom.
@@ -44,7 +53,7 @@ function sequence(useCase) {
   const row = () => (y += STEP);
   const walk = (nodes, depth) => {
     for (const n of nodes) {
-      if (n.kind === "call") msgs.push({ from: "usecase", to: keyOf(n), text: n.step ? `${n.step} · ${n.method}()` : `${n.method}()`, y: row(), solid: true });
+      if (n.kind === "call") msgs.push({ from: "usecase", to: keyOf(n), text: n.step ? `${n.step} · ${n.method}()` : `${n.method}()`, tip: n.domain ? [domainOf(n)?.title, domainOf(n)?.description].filter(Boolean).join(" ") : undefined, domain: n.domain === true, y: row(), solid: true });
       else if (n.kind === "throw") msgs.push({ from: "usecase", to: "actor", text: n.text, y: row(), error: true });
       else if (n.kind === "note") notes.push({ text: n.text, y: row() });
       else if (n.kind === "jump") notes.push({ text: `↻ ${n.text}`, y: row(), jump: true });
@@ -65,11 +74,11 @@ function sequence(useCase) {
     }
   };
   msgs.push({ from: "actor", to: "usecase", text: useCase.title, y: row(), solid: true });
-  walk(useCase.flow, 0);
+  walk(flow, 0);
   msgs.push({ from: "usecase", to: "actor", text: outcome(useCase) || "hasil", y: row(), solid: false });
   const height = y + 40, width = PAD * 2 + people.length * COL - 40;
 
-  const boxes = people.map((p) => `<g class="node"><rect x="${x.get(p.key) - 100}" y="${TOP}" width="200" height="${BOX_H}" rx="10"/><text x="${x.get(p.key)}" y="${TOP + 22}" text-anchor="middle" class="title">${esc(p.label.length > 28 ? `${p.label.slice(0, 27)}…` : p.label)}</text><text x="${x.get(p.key)}" y="${TOP + 39}" text-anchor="middle" class="id">${esc(p.sub)}</text></g><line x1="${x.get(p.key)}" y1="${TOP + BOX_H}" x2="${x.get(p.key)}" y2="${height - 10}" class="life"/>`);
+  const boxes = people.map((p) => `<g class="node ${p.domain ? "dom" : ""}"><rect x="${x.get(p.key) - 100}" y="${TOP}" width="200" height="${BOX_H}" rx="10"/><text x="${x.get(p.key)}" y="${TOP + 22}" text-anchor="middle" class="title">${esc(p.label.length > 28 ? `${p.label.slice(0, 27)}…` : p.label)}</text><text x="${x.get(p.key)}" y="${TOP + 39}" text-anchor="middle" class="id">${esc(p.sub)}</text></g><line x1="${x.get(p.key)}" y1="${TOP + BOX_H}" x2="${x.get(p.key)}" y2="${height - 10}" class="life"/>`);
   const inset = (d) => d * 10;
   const frameSvg = frames.map((f) => {
     const l = left + inset(f.depth), r = right - inset(f.depth), tab = `${f.kind}`, tabW = tab.length * 7 + 14;
@@ -79,7 +88,7 @@ function sequence(useCase) {
   const noteSvg = notes.map((nt) => { const w = Math.min(280, nt.text.length * 6.6 + 20), cx = x.get("usecase"); return `<g class="note ${nt.jump ? "jump" : ""}"><rect x="${cx - w / 2}" y="${nt.y - 16}" width="${w}" height="24" rx="6"/><text x="${cx}" y="${nt.y}" text-anchor="middle">${esc(nt.text)}</text></g>`; });
   const arrows = msgs.map((m) => {
     const a = x.get(m.from), b = x.get(m.to);
-    return `<g class="msg ${m.solid ? "" : "ret"} ${m.error ? "err" : ""}"><path d="M${a},${m.y} L${b + (b > a ? -2 : 2)},${m.y}" marker-end="url(#arrow)"/><text x="${(a + b) / 2}" y="${m.y - 7}" text-anchor="middle">${esc(m.text)}</text></g>`;
+    return `<g class="msg ${m.solid ? "" : "ret"} ${m.error ? "err" : ""} ${m.domain ? "dom" : ""}">${m.tip ? `<title>${esc(m.tip)}</title>` : ""}<path d="M${a},${m.y} L${b + (b > a ? -2 : 2)},${m.y}" marker-end="url(#arrow)"/><text x="${(a + b) / 2}" y="${m.y - 7}" text-anchor="middle">${esc(m.text)}</text></g>`;
   });
   return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${esc(useCase.title)}"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>${boxes.join("")}${frameSvg.join("")}${sepSvg.join("")}${noteSvg.join("")}${arrows.join("")}</svg>`;
 }
@@ -96,7 +105,7 @@ const distinct = (pick) => [...new Set(app.useCases.flatMap((u) => pick(facts.ge
 const entityTitle = (name) => app.entities.find((e) => e.name === name)?.title || name;
 const stateTitle = (name) => app.states.find((s) => s.name === name)?.title || name;
 const option = (value, text) => `<option value="${esc(value)}">${esc(text ?? value)}</option>`;
-const filters = `<div class="filters"><input id="q" type="search" placeholder="Cari use case"><select id="f-actor"><option value="">Semua aktor</option>${distinct((f) => [f.actor]).map((a) => option(a)).join("")}</select><select id="f-entity"><option value="">Semua entity</option>${distinct((f) => f.entities).map((e) => option(e, entityTitle(e))).join("")}</select><select id="f-state"><option value="">Semua keadaan</option>${distinct((f) => f.states).map((v) => option(v, stateTitle(v))).join("")}</select><select id="f-system"><option value="">Semua sistem luar</option>${distinct((f) => f.systems).map((v) => option(v)).join("")}</select><select id="f-status"><option value="">Semua status</option><option value="built">Sudah dibangun</option><option value="planned">Belum dibangun</option></select><span id="count" class="muted"></span></div>`;
+const filters = `<div class="filters"><input id="q" type="search" placeholder="Cari use case"><select id="f-actor"><option value="">Semua aktor</option>${distinct((f) => [f.actor]).map((a) => option(a)).join("")}</select><select id="f-entity"><option value="">Semua entity</option>${distinct((f) => f.entities).map((e) => option(e, entityTitle(e))).join("")}</select><select id="f-state"><option value="">Semua keadaan</option>${distinct((f) => f.states).map((v) => option(v, stateTitle(v))).join("")}</select><select id="f-system"><option value="">Semua sistem luar</option>${distinct((f) => f.systems).map((v) => option(v)).join("")}</select><select id="f-status"><option value="">Semua status</option><option value="built">Sudah dibangun</option><option value="planned">Belum dibangun</option></select><label class="muted"><input id="f-domain" type="checkbox" checked> logika domain</label><span id="count" class="muted"></span></div>`;
 const script = `(() => {
   const sections = [...document.querySelectorAll("section[data-actor]")], q = document.getElementById("q"), count = document.getElementById("count");
   const val = (id) => document.getElementById(id).value, has = (list, v) => v === "" || list.split("|").includes(v);
@@ -110,17 +119,18 @@ const script = `(() => {
     count.textContent = n + " dari " + sections.length + " use case";
   };
   document.querySelectorAll(".filters select, #q").forEach((el) => el.addEventListener("input", apply));
+  document.getElementById("f-domain").addEventListener("input", (e) => document.body.classList.toggle("nodomain", !e.target.checked));
   apply();
   // a link to one use case must not land on a hidden one
   if (location.hash) { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t && t.hidden) { q.value = ""; document.querySelectorAll(".filters select").forEach((e) => { e.value = ""; }); apply(); t.scrollIntoView(); } }
 })();`;
 
-const section = (u) => `<section id="${esc(u.name)}" data-actor="${esc(facts.get(u.name).actor)}" data-entities="${esc(facts.get(u.name).entities.join("|"))}" data-states="${esc(facts.get(u.name).states.join("|"))}" data-systems="${esc(facts.get(u.name).systems.join("|"))}" data-status="${u.planned ? "planned" : "built"}" data-text="${esc(`${u.title} ${u.name}`)}"><h2>${esc(u.title)} <span class="muted id">${esc(u.name)}</span></h2><p class="sub">${esc(u.description)}${u.planned ? ' <b class="plan">(belum dibangun)</b>' : ""}</p><div class="canvas">${sequence(u)}</div>${u.calls.length === 0 && !u.planned ? '<p class="muted">Tidak memanggil gateway.</p>' : ""}</section>`;
+const section = (u) => `<section id="${esc(u.name)}" data-actor="${esc(facts.get(u.name).actor)}" data-entities="${esc(facts.get(u.name).entities.join("|"))}" data-states="${esc(facts.get(u.name).states.join("|"))}" data-systems="${esc(facts.get(u.name).systems.join("|"))}" data-status="${u.planned ? "planned" : "built"}" data-text="${esc(`${u.title} ${u.name}`)}"><h2>${esc(u.title)} <span class="muted id">${esc(u.name)}</span></h2><p class="sub">${esc(u.description)}${u.planned ? ' <b class="plan">(belum dibangun)</b>' : ""}</p><div class="canvas"><div class="v-domain">${sequence(u, u.flow)}</div>${callsOf(u.flow).some((c) => c.domain) ? `<div class="v-plain">${sequence(u, withoutDomain(u.flow))}</div>` : ""}</div>${u.calls.length === 0 && !u.planned ? '<p class="muted">Tidak memanggil gateway.</p>' : ""}</section>`;
 
-const css = `${baseCss}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:13px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
+const css = `${baseCss}:root{--dom:#7a5fb0}@media (prefers-color-scheme:dark){:root{--dom:#b79cf0}}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:13px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
 .frame rect{fill:none;stroke:var(--muted);stroke-width:1.2}.frame .tab{fill:var(--node);stroke:var(--muted);stroke-width:1.2}.frame .tabtext{font-weight:700;font-size:11px}.cond{fill:var(--muted);font-size:11.5px}.sep line{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:6 4}.note rect{fill:var(--node);stroke:var(--line);stroke-width:1.2}.note text{font-size:11.5px}.note.jump rect{stroke-dasharray:3 3}.life{stroke:var(--line);stroke-width:1.4;stroke-dasharray:4 4}.msg path{fill:none;stroke:var(--accent);stroke-width:1.8}.msg text{fill:var(--accent)}.msg.ret path{stroke:var(--muted);stroke-dasharray:5 4}.msg.ret text{fill:var(--muted)}
-.msg.ret.err path,.msg.err path{stroke:var(--timed)}.msg.ret.err text,.msg.err text{fill:var(--timed)}.muted{color:var(--muted)}.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:3}.filters input,.filters select{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px}.filters input{min-width:220px}section[hidden]{display:none}h2 .id{font-size:13px;font-weight:400}.plan{color:var(--plan)}section{margin-top:12px}`;
+.node.dom rect{stroke:var(--dom)}.msg.dom path{stroke:var(--dom)}.msg.dom text{fill:var(--dom)}.v-plain{display:none}body.nodomain .v-plain{display:block}body.nodomain .v-domain:not(:only-child){display:none}.msg.ret.err path,.msg.err path{stroke:var(--timed)}.msg.ret.err text,.msg.err text{fill:var(--timed)}.muted{color:var(--muted)}.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:3}.filters input,.filters select{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px}.filters input{min-width:220px}section[hidden]{display:none}h2 .id{font-size:13px;font-weight:400}.plan{color:var(--plan)}section{margin-top:12px}`;
 mkdirSync(outDir, { recursive: true });
-writeFileSync(`${outDir}/sequence.html`, `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sequence use case</title><style>${css}</style></head><body><main><h1>Sequence use case</h1><p class="sub">Dibaca dari kode: panggilan ke gateway, percabangan (<code>if</code>, <code>else</code>) dan perulangan (<code>for</code>, <code>while</code>), dengan kata-kata dari komentar <code>// Step:</code>. Pola lain (try, switch, fungsi domain) belum diikuti.</p>${filters}${app.useCases.map(section).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}<script>${script}</script></main></body></html>`);
+writeFileSync(`${outDir}/sequence.html`, `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sequence use case</title><style>${css}</style></head><body><main><h1>Sequence use case</h1><p class="sub">Dibaca dari kode: panggilan ke gateway, percabangan (<code>if</code>, <code>else</code>) dan perulangan (<code>for</code>, <code>while</code>), dengan kata-kata dari komentar <code>// Step:</code>. Panggilan ke fungsi domain (di entity) tampil sebagai pesan berwarna ungu, dan bisa disembunyikan. Pola lain (try, switch) belum diikuti.</p>${filters}${app.useCases.map(section).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}<script>${script}</script></main></body></html>`);
 console.log(`${outDir}/sequence.html: ${app.useCases.length} use case`);
 for (const w of warnings) console.log(`PERINGATAN ${w}`);

@@ -48,6 +48,18 @@ function unionMembers(alias) {
 export function readApp(root) {
   const project = new Project({ skipAddingFilesFromTsConfig: true });
   project.addSourceFilesAtPaths(`${root}/**/*.ts`);
+  // Plain top-level functions (not components): the domain logic a use case may call, such as `approve(loan, now)` in an entity file.
+  const domainFns = [];
+  for (const file of project.getSourceFiles()) {
+    const path = relative(resolve(root), file.getFilePath());
+    const entityTitle = file.getTypeAliases().map((a) => ({ a, docs: a.getJsDocs() })).find(({ docs }) => marker(docs, "Entity").present);
+    for (const fn of file.getFunctions()) {
+      const docs = fn.getJsDocs();
+      if (fn.getName() === undefined || ["UseCase", "Gateway", "Config", "Wrapper"].some((m) => marker(docs, m).present)) continue;
+      domainFns.push({ name: fn.getName(), file: path, ...describe(docs), module: entityTitle ? describe(entityTitle.docs).title || entityTitle.a.getName() : path.replace(/^.*\//, "").replace(/\.ts$/, ""), isEntity: entityTitle !== undefined });
+    }
+  }
+  const domainNames = domainFns.map((d) => d.name);
   const states = [];
   const entities = [];
   const valueTypes = [];
@@ -89,7 +101,7 @@ export function readApp(root) {
         .filter(({ target }) => target.getKindName() === "PropertyAccessExpression" && params.some((p) => p.name === target.getExpression().getText()))
         .sort((a, b) => a.call.getStart() - b.call.getStart())
         .map(({ call, target }) => ({ param: target.getExpression().getText(), method: target.getName(), line: call.getStartLineNumber() }));
-      const { flow, unusedSteps } = flowOfUseCase(fn, params.map((p) => p.name));
+      const { flow, unusedSteps } = flowOfUseCase(fn, params.map((p) => p.name), domainNames);
       useCases.push({ name: fn.getName(), file: path, ...describe(docs), data: useCase.value ?? {}, error: useCase.error, planned: /TechDebt Planned/.test(fn.getText()), params, calls, flow, unusedSteps });
     }
     for (const fn of file.getFunctions()) {
@@ -99,7 +111,7 @@ export function readApp(root) {
       gateways.push({ name: fn.getName(), file: path, ...describe(docs), data: gateway.value ?? {}, error: gateway.error, returns: fn.getReturnTypeNode()?.getText() ?? "?" });
     }
   }
-  return { states, entities, useCases, gateways, valueTypes };
+  return { states, entities, useCases, gateways, valueTypes, domainFns };
 }
 
 const COMMENT = /^(\s*)\/\/\s*(Assumption|Recommendation|Decision|TechDebt)\s+(.*)$/;
@@ -235,52 +247,59 @@ function stepOf(stmt, used) {
   return undefined;
 }
 
-/** Calls on the dependencies (`loans.findLoan(...)`) inside a node, in the order they are written; calls inside nested functions are not followed. */
-function dependencyCalls(node, params) {
+/**
+ * Calls on the dependencies (`loans.findLoan(...)`) and on domain functions (`approve(loan, now)`) inside a node, in the order they run:
+ * an inner call finishes before the call it is an argument of, so they are ordered by where they end. Nested functions are not followed.
+ */
+function dependencyCalls(node, params, domainNames) {
   const inNestedFunction = (call) => { for (let at = call.getParent(); at !== undefined && at !== node; at = at.getParent()) if (["ArrowFunction", "FunctionExpression"].includes(at.getKindName())) return true; return false; };
-  return node.getDescendantsOfKind(SyntaxKind.CallExpression)
-    .filter((call) => call.getExpression().getKindName() === "PropertyAccessExpression" && params.includes(call.getExpression().getExpression().getText()) && !inNestedFunction(call))
-    .sort((a, b) => a.getStart() - b.getStart())
-    .map((call) => ({ kind: "call", param: call.getExpression().getExpression().getText(), method: call.getExpression().getName(), line: call.getStartLineNumber() }));
+  const found = [];
+  for (const call of node.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    if (inNestedFunction(call)) continue;
+    const callee = call.getExpression();
+    if (callee.getKindName() === "PropertyAccessExpression" && params.includes(callee.getExpression().getText())) found.push({ call, node: { kind: "call", param: callee.getExpression().getText(), method: callee.getName(), line: call.getStartLineNumber() } });
+    else if (callee.getKindName() === "Identifier" && domainNames.includes(callee.getText())) found.push({ call, node: { kind: "call", domain: true, method: callee.getText(), line: call.getStartLineNumber() } });
+  }
+  return found.sort((a, b) => a.call.getEnd() - b.call.getEnd()).map((f) => f.node);
 }
 
 const LOOPS = ["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoStatement"];
 
-function flowOf(statements, params, used, depth) {
+function flowOf(statements, params, used, depth, domainNames) {
   const nodes = [];
   for (const stmt of statements) {
     const kind = stmt.getKindName();
     const step = stepOf(stmt, used);
     if (kind === "IfStatement") {
-      nodes.push(...dependencyCalls(stmt.getExpression(), params)); // the condition runs before either branch
+      nodes.push(...dependencyCalls(stmt.getExpression(), params, domainNames)); // the condition runs before either branch
       const branches = [];
       for (let cur = stmt, first = true; cur !== undefined;) {
         const then = cur.getThenStatement();
         const label = first ? step ?? squash(cur.getExpression().getText()) : stepOf(cur, used) ?? squash(cur.getExpression().getText());
-        const elseCalls = first ? [] : dependencyCalls(cur.getExpression(), params);
-        branches.push({ label, body: [...elseCalls, ...flowOf(then.getKindName() === "Block" ? then.getStatements() : [then], params, used, depth + 1)] });
+        const elseCalls = first ? [] : dependencyCalls(cur.getExpression(), params, domainNames);
+        branches.push({ label, body: [...elseCalls, ...flowOf(then.getKindName() === "Block" ? then.getStatements() : [then], params, used, depth + 1, domainNames)] });
         first = false;
         const other = cur.getElseStatement();
         if (other === undefined) break;
         if (other.getKindName() === "IfStatement") { cur = other; continue; }
-        branches.push({ label: "selain itu", body: flowOf(other.getKindName() === "Block" ? other.getStatements() : [other], params, used, depth + 1) });
+        branches.push({ label: "selain itu", body: flowOf(other.getKindName() === "Block" ? other.getStatements() : [other], params, used, depth + 1, domainNames) });
         break;
       }
       nodes.push({ kind: "alt", branches });
     } else if (LOOPS.includes(kind)) {
       const body = stmt.getStatement();
       const header = squash(stmt.getText().slice(0, body.getStart() - stmt.getStart()));
-      nodes.push({ kind: "loop", label: step ?? header, body: [...dependencyCalls(stmt, params).filter((c) => c.line < body.getStartLineNumber()), ...flowOf(body.getKindName() === "Block" ? body.getStatements() : [body], params, used, depth + 1)] });
+      nodes.push({ kind: "loop", label: step ?? header, body: [...dependencyCalls(stmt, params, domainNames).filter((c) => c.line < body.getStartLineNumber()), ...flowOf(body.getKindName() === "Block" ? body.getStatements() : [body], params, used, depth + 1, domainNames)] });
     } else if (kind === "ThrowStatement") {
       const arg = stmt.getExpression().getKindName() === "NewExpression" ? stmt.getExpression().getArguments()[0] : undefined;
       nodes.push({ kind: "throw", text: step ?? `galat: ${arg ? squash(arg.getText().replace(/^[`"']|[`"']$/g, ""), 50) : squash(stmt.getExpression().getText(), 50)}` });
     } else if (kind === "ContinueStatement") nodes.push({ kind: "jump", text: step ?? "lanjut ke berikutnya" });
     else if (kind === "BreakStatement") nodes.push({ kind: "jump", text: step ?? "keluar dari perulangan" });
-    else if (kind === "Block") nodes.push(...flowOf(stmt.getStatements(), params, used, depth));
+    else if (kind === "Block") nodes.push(...flowOf(stmt.getStatements(), params, used, depth, domainNames));
     else if (kind === "TryStatement") {
-      nodes.push(...flowOf(stmt.getTryBlock().getStatements(), params, used, depth), ...(stmt.getCatchClause() ? flowOf(stmt.getCatchClause().getBlock().getStatements(), params, used, depth) : []), ...(stmt.getFinallyBlock() ? flowOf(stmt.getFinallyBlock().getStatements(), params, used, depth) : []));
+      nodes.push(...flowOf(stmt.getTryBlock().getStatements(), params, used, depth, domainNames), ...(stmt.getCatchClause() ? flowOf(stmt.getCatchClause().getBlock().getStatements(), params, used, depth, domainNames) : []), ...(stmt.getFinallyBlock() ? flowOf(stmt.getFinallyBlock().getStatements(), params, used, depth, domainNames) : []));
     } else if (["ExpressionStatement", "VariableStatement", "ReturnStatement"].includes(kind)) {
-      const calls = dependencyCalls(stmt, params);
+      const calls = dependencyCalls(stmt, params, domainNames);
       if (calls.length > 0) calls.forEach((c, i) => nodes.push(i === 0 && step !== undefined ? { ...c, step } : c));
       else if (step !== undefined) nodes.push({ kind: "note", text: step });
       if (kind === "ReturnStatement" && depth > 0) nodes.push({ kind: "jump", text: "selesai" });
@@ -290,12 +309,12 @@ function flowOf(statements, params, used, depth) {
 }
 
 /** The flow of a use case: the statements of the function it returns. `unusedSteps` counts `// Step:` comments that did not land on a statement. */
-export function flowOfUseCase(fn, params) {
+export function flowOfUseCase(fn, params, domainNames = []) {
   const returned = fn.getBody()?.getStatements().find((s) => s.getKindName() === "ReturnStatement" && ["ArrowFunction", "FunctionExpression"].includes(s.getExpression()?.getKindName()));
   const inner = returned?.getExpression().getBody();
   if (inner === undefined || inner.getKindName() !== "Block") return { flow: [], unusedSteps: 0 };
   const used = { count: 0 };
-  const flow = flowOf(inner.getStatements(), params, used, 0);
+  const flow = flowOf(inner.getStatements(), params, used, 0, domainNames);
   const total = (fn.getText().match(/\/\/\s*Step:/g) ?? []).length;
   return { flow, unusedSteps: total - used.count };
 }
