@@ -11,6 +11,18 @@ export type Book = {
   readonly id: string;
   /** Judul buku */
   readonly title: string;
+
+  /**
+   * Kategori buku
+   * @Ref {"entity": "Category"}
+   */
+  readonly categoryId: string;
+
+  /**
+   * Cabang tempat buku disimpan
+   * @Ref {"entity": "Branch"}
+   */
+  readonly branchId: string;
 };
 
 /**

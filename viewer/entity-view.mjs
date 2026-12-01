@@ -52,10 +52,17 @@ const draw = () => { canvas.innerHTML = renderDiagram(entities, relations, folde
 canvas.addEventListener("click", (event) => { const node = event.target.closest(".node"); if (node === null) return; const name = node.dataset.entity; folded = folded.includes(name) ? folded.filter((n) => n !== name) : [...folded, name]; draw(); });
 document.querySelectorAll("[data-all]").forEach((b) => b.addEventListener("click", () => { folded = b.dataset.all === "fold" ? entities.map((e) => e.name) : []; draw(); }));
 draw();
+// Pointing at an entity lights up its relations and fades the rest, so crossing arrows can be followed.
+canvas.addEventListener("mouseover", (event) => {
+  const svg = canvas.querySelector("svg"); const node = event.target.closest(".node");
+  svg.classList.toggle("focus", node !== null);
+  svg.querySelectorAll(".edge").forEach((edge) => edge.classList.toggle("on", node !== null && (edge.dataset.from === node.dataset.entity || edge.dataset.to === node.dataset.entity)));
+});
+canvas.addEventListener("mouseleave", () => { const svg = canvas.querySelector("svg"); svg.classList.remove("focus"); svg.querySelectorAll(".edge.on").forEach((e) => e.classList.remove("on")); });
 </script>`;
 
 const css = `${baseCss}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:14px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
-.edge path{fill:none;stroke:var(--accent);stroke-width:1.8}.edge .dot{fill:var(--accent)}.node .sep{stroke:var(--line)}.node .field{font:12px ui-monospace,monospace}.node .field.ref{fill:var(--accent);font-weight:700}.node .type{font:11px ui-monospace,monospace;fill:var(--muted)}.muted{color:var(--muted)}.tools{margin:0 0 8px}button{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:3px 12px;cursor:pointer}.node .head{cursor:pointer}.node .hit{fill:transparent;stroke:none}.node .fold{fill:var(--muted);font-size:13px}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
+.edge path{fill:none;stroke:var(--accent);stroke-width:1.8}.edge .dot{fill:var(--accent)}svg.focus .edge{opacity:.12}svg.focus .edge.on{opacity:1}svg.focus .edge.on path{stroke-width:2.6}.node .sep{stroke:var(--line)}.node .field{font:12px ui-monospace,monospace}.node .field.ref{fill:var(--accent);font-weight:700}.node .type{font:11px ui-monospace,monospace;fill:var(--muted)}.muted{color:var(--muted)}.tools{margin:0 0 8px}button{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:3px 12px;cursor:pointer}.node .head{cursor:pointer}.node .hit{fill:transparent;stroke:none}.node .fold{fill:var(--muted);font-size:13px}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
 const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entity</title><style>${css}</style></head><body><main><h1>Entity</h1><p class="sub">${app.entities.length} entity dan relasinya, dibaca dari kode.</p>${controls}${app.entities.map(card).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</main></body></html>`;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/entities.html`, html);

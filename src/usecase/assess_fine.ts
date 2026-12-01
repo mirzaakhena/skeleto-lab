@@ -1,0 +1,27 @@
+import { fineStatusOf, type FineStatus } from "../entity/fine.js";
+import type { FineGateway } from "../gateway/fine_gateway.js";
+import type { LoanGateway } from "../gateway/loan_gateway.js";
+
+export type AssessFineRequest = { readonly fineId: string; readonly loanId: string; readonly now: Date };
+export type AssessFineResponse = { readonly fineId: string; readonly status: FineStatus; readonly amount: number };
+export type AssessFine = (request: AssessFineRequest) => Promise<AssessFineResponse>;
+
+/**
+ * Sistem menagih denda keterlambatan
+ *
+ * Dijalankan penjadwal untuk peminjaman yang dikembalikan lewat jatuh tempo.
+ *
+ * @UseCase {"actor": "Sistem", "transitions": [{"state": "FineStatus", "from": null, "to": "Unpaid", "main": true}]}
+ */
+export function implAssessFine(loans: LoanGateway, fines: FineGateway): AssessFine {
+  return async ({ fineId, loanId, now }) => {
+    const loan = await loans.findLoan(loanId);
+    if (loan === undefined || loan.returnedAt === undefined || loan.dueAt === undefined) throw new Error(`loan ${loanId} was not returned`);
+    const lateDays = Math.ceil((loan.returnedAt.getTime() - loan.dueAt.getTime()) / (24 * 3600 * 1000));
+    if (lateDays <= 0) throw new Error(`loan ${loanId} was returned on time`);
+    // TechDebt Shortcut: tarif denda tetap Rp1.000 per hari untuk semua buku.
+    const fine = { id: fineId, loanId, memberId: loan.memberId, amount: lateDays * 1000, issuedAt: now };
+    await fines.saveFine(fine);
+    return { fineId, status: fineStatusOf(fine), amount: fine.amount };
+  };
+}
