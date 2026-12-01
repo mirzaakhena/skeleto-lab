@@ -68,11 +68,11 @@ function modelOf(state, transitions) {
   const title = (name) => state.members.find((m) => m.name === name)?.title || name;
   const nodes = orderNames.map((name) => ({
     key: name, title: title(name), sub: name, col: depth.get(name),
-    badges: [...(births.has(name) ? [{ text: "mulai", cls: "start" }] : []), ...(loops[name] ? [{ text: `↺ ${loops[name]}`, cls: "loop" }] : []), ...(!incoming.has(name) ? [{ text: "tidak dicapai", cls: "warn" }] : [])],
+    badges: [...(births.has(name) ? [{ text: "0 · mulai", cls: "start" }] : []), ...(loops[name] ? [{ text: `↺ ${loops[name]}`, cls: "loop" }] : []), ...(!incoming.has(name) ? [{ text: "tidak dicapai", cls: "warn" }] : [])],
   }));
   const last = Math.max(...nodes.map((n) => n.col));
   const columns = Array.from({ length: last + 1 }, (_, i) => ({ title: phases !== undefined ? phases.titles[i] ?? "Lainnya" : nodes.filter((n) => n.col === i).map((n) => n.title).join(" / ") }));
-  return { nodes, edges: [...wires.values()], columns, wireNo: (t) => (t.from === null ? "mulai" : t.from === t.to ? "↺" : wires.get(`${t.from}>${t.to}`)?.no ?? ""), usable };
+  return { nodes, edges: [...wires.values()], columns, wireNo: (t) => (t.from === null ? 0 : t.from === t.to ? "↺" : wires.get(`${t.from}>${t.to}`)?.no ?? ""), usable };
 }
 
 const label = (state, name) => state.members.find((m) => m.name === name)?.title || name;
@@ -88,14 +88,16 @@ function page(state) {
   if (model.nodes.length === 0) return "";
   for (const n of model.nodes) if (n.badges.some((b) => b.cls === "warn")) warnings.push(`${state.name}.${n.key}: tidak pernah dicapai oleh transisi mana pun`);
   const { svg } = renderStateDiagram(model);
-  const rows = model.usable.map((t) => `<tr><td>${esc(model.wireNo(t))}</td><td>${esc(t.from === null ? "(lahir)" : label(state, t.from))}</td><td>${esc(label(state, t.to))}</td><td>${esc(t.actor)}</td><td>${esc(t.label)}${t.planned ? " <i>(belum dibangun)</i>" : ""}${t.main ? " · jalur utama" : ""}${t.via ? ` · turunan dari ${esc(app.states.find((x) => x.name === t.via)?.title ?? t.via)}` : ""}</td></tr>`).join("");
+  // Births are number 0 and come first, then the wires in their order, then the transitions that stay in the same state.
+  const place = (t) => (typeof model.wireNo(t) === "number" ? model.wireNo(t) : Infinity);
+  const rows = [...model.usable].sort((a, b) => place(a) - place(b)).map((t) => `<tr><td>${esc(model.wireNo(t))}</td><td>${esc(t.from === null ? "(lahir)" : label(state, t.from))}</td><td>${esc(label(state, t.to))}</td><td>${esc(t.actor)}</td><td>${esc(t.label)}${t.planned ? " <i>(belum dibangun)</i>" : ""}${t.main ? " · jalur utama" : ""}${t.via ? ` · turunan dari ${esc(app.states.find((x) => x.name === t.via)?.title ?? t.via)}` : ""}</td></tr>`).join("");
   const notes = state.members.filter((m) => m.description !== "").map((m) => `<dt>${esc(m.title)}</dt><dd>${esc(m.description)}</dd>`).join("");
   const css = `${baseCss}${wireCss}
 .legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:13px;margin:16px 0}.legend i{display:inline-block;width:22px;border-top:3px solid;vertical-align:middle;margin-right:6px}
 .muted{color:var(--muted)}`;
   return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(state.title)}</title><style>${css}</style></head><body><main><h1>${esc(state.title)}</h1><p class="sub">${esc(state.description)} · milik <b>${esc(state.data.entity ?? "?")}</b> · dibaca dari <code>${esc(state.file)}</code></p>
 <div class="canvas"><div class="stage">${svg}</div></div>
-<div class="legend"><span><i style="color:var(--k-main)"></i>jalur utama</span><span><i style="color:var(--k-use)"></i>transisi lain</span><span><i style="color:var(--k-timed);border-top-style:dashed"></i>karena waktu (Sistem)</span><span><i style="color:var(--k-planned);border-top-style:dotted"></i>belum dibangun</span><span>angka pada garis = nomor di tabel · arahkan kursor ke keadaan untuk menyorot jalurnya · seret untuk menggeser, +/− atau cubit untuk zoom</span></div>
+<div class="legend"><span><i style="color:var(--k-main)"></i>jalur utama</span><span><i style="color:var(--k-use)"></i>transisi lain</span><span><i style="color:var(--k-timed);border-top-style:dashed"></i>karena waktu (Sistem)</span><span><i style="color:var(--k-planned);border-top-style:dotted"></i>belum dibangun</span><span>angka pada garis = nomor di tabel (0 = kelahiran, ↺ = tetap di keadaan yang sama) · arahkan kursor ke keadaan untuk menyorot jalurnya · seret untuk menggeser, +/− atau cubit untuk zoom</span></div>
 <h2>Transisi</h2><table><thead><tr><th>#</th><th>Dari</th><th>Ke</th><th>Aktor</th><th>Use case atau sebab</th></tr></thead><tbody>${rows}</tbody></table>
 <h2>Keterangan keadaan</h2><dl>${notes}</dl>${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}<script>${focusScript}${panZoomScript}</script></main></body></html>`;
 }
