@@ -159,3 +159,54 @@ export function actorsOf(useCases) {
   if (counts.size > 1) for (const [name, n] of counts) if (n === 1 && name !== "anyone") warnings.push(`aktor "${name}" hanya dipakai satu use case; salah ketik?`);
   return { counts, warnings };
 }
+
+/**
+ * Every transition of one state type, as the diagram and the sequence draw them. `from: null` is a birth.
+ * A state that declares `"derivedFrom": {"state", "map"}` is computed from the other state: each transition of the source becomes
+ * the transition between the mapped members, and is left out when both ends map to the same member. Nothing is written twice,
+ * so the derived state cannot be forgotten by a use case. Mistakes come back in `warnings`.
+ */
+export function transitionsOf(app, state) {
+  const warnings = [];
+  const list = [];
+  const push = (t) => list.push({ planned: false, main: false, timed: false, ...t });
+  const explicit = (target) => {
+    const out = [];
+    for (const useCase of app.useCases) {
+      for (const t of useCase.data.transitions ?? []) {
+        if (t.state !== target.name) continue;
+        for (const from of Array.isArray(t.from) ? t.from : [t.from ?? null]) {
+          out.push({ from, to: t.to, label: useCase.title, useCase: useCase.name, actor: actorLabel(useCase.data.actor), kind: useCase.planned ? "planned" : t.main === true ? "main" : "use", planned: useCase.planned, main: t.main === true, timed: false });
+        }
+      }
+    }
+    for (const t of target.data.timed ?? []) out.push({ from: t.from, to: t.to, label: t.when, actor: "Sistem", kind: "timed", planned: false, main: false, timed: true });
+    return out;
+  };
+  const derived = state.data.derivedFrom;
+  if (derived === undefined) { explicit(state).forEach(push); return { list, warnings }; }
+
+  const source = app.states.find((x) => x.name === derived?.state);
+  const map = derived?.map;
+  if (source === undefined || typeof map !== "object" || map === null) {
+    warnings.push(`${state.name}: derivedFrom harus berbentuk {"state": "<tipe keadaan>", "map": {"<anggota sumber>": "<anggota ini>"}}${derived?.state ? `; keadaan sumber "${derived.state}" tidak ada` : ""}`);
+    return { list, warnings };
+  }
+  for (const m of source.members) if (!(m.name in map)) warnings.push(`${state.name}: anggota ${source.name}.${m.name} belum dipetakan di derivedFrom`);
+  for (const [from, to] of Object.entries(map)) {
+    if (!source.members.some((m) => m.name === from)) warnings.push(`${state.name}: derivedFrom memetakan "${from}" yang bukan anggota ${source.name}`);
+    if (!state.members.some((m) => m.name === to)) warnings.push(`${state.name}: derivedFrom memetakan ke "${to}" yang bukan anggota ${state.name}`);
+  }
+  for (const t of explicit(state).filter((x) => !x.timed)) warnings.push(`${state.name}: transisi "${t.label}" tidak perlu ditulis, keadaan ini dihitung dari ${source.name}`);
+  const seen = new Set();
+  for (const t of explicit(source)) {
+    if (t.from === null) continue; // a birth of the source does not move the derived state
+    const from = map[t.from], to = map[t.to];
+    if (from === undefined || to === undefined || from === to) continue;
+    const key = `${t.useCase ?? t.label}|${from}|${to}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    push({ ...t, from, to, label: t.label, via: source.name });
+  }
+  return { list, warnings };
+}

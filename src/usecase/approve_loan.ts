@@ -11,7 +11,7 @@ export type ApproveLoan = (request: ApproveLoanRequest) => Promise<ApproveLoanRe
  *
  * Buku diserahkan, masa pinjam dimulai, dan pengingat jatuh tempo dijadwalkan.
  *
- * @UseCase {"actor": "Pustakawan", "transitions": [{"state": "LoanStage", "from": "Requested", "to": "Borrowed", "main": true}, {"state": "BookAvailability", "from": "Available", "to": "OnLoan", "main": true}]}
+ * @UseCase {"actor": "Pustakawan", "transitions": [{"state": "LoanStage", "from": "Requested", "to": "Borrowed", "main": true}]}
  */
 export function implApproveLoan(loans: LoanGateway, reminders: ReminderGateway): ApproveLoan {
   return async ({ loanId, now }) => {

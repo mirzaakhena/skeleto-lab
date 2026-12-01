@@ -30,7 +30,13 @@ export type Book = {
  *
  * Dihitung dari peminjaman yang sedang berjalan, tidak disimpan.
  *
- * @State {"entity": "Book"}
+ * @State {
+ *   "entity": "Book",
+ *   "derivedFrom": {
+ *     "state": "LoanStage",
+ *     "map": {"Requested": "Available", "Borrowed": "OnLoan", "Overdue": "OnLoan", "Returned": "Available"}
+ *   }
+ * }
  */
 export type BookAvailability =
   /** Tersedia */

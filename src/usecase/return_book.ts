@@ -10,7 +10,7 @@ export type ReturnBook = (request: ReturnBookRequest) => Promise<ReturnBookRespo
  *
  * Berlaku juga untuk peminjaman yang sudah terlambat; keterlambatan tidak menolak pengembalian.
  *
- * @UseCase {"actor": "Anggota", "transitions": [{"state": "LoanStage", "from": ["Borrowed", "Overdue"], "to": "Returned", "main": true}, {"state": "BookAvailability", "from": "OnLoan", "to": "Available", "main": true}]}
+ * @UseCase {"actor": "Anggota", "transitions": [{"state": "LoanStage", "from": ["Borrowed", "Overdue"], "to": "Returned", "main": true}]}
  */
 export function implReturnBook(loans: LoanGateway): ReturnBook {
   return async ({ loanId, now }) => {

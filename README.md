@@ -22,3 +22,5 @@ The display title of anything is the first line of its JSDoc.
 `read.mjs` is the only file that knows TypeScript (ts-morph); the views take plain data. Open the output through a local web server, not `file://`.
 
 Diagrams (state map, entity relations) share `wires.mjs`, a port of scenario-explorer's circuit-board wiring. They fit the frame on load; drag to pan, `+`/`-` or ctrl/cmd + wheel to zoom, `pas` to fit again. A `@State` may declare `"phases": [{"title", "members"}]`; they become the column headers, and without them a column is the distance from the start.
+
+A state can be derived from another: `"derivedFrom": {"state": "LoanStage", "map": {"Borrowed": "OnLoan", ...}}` in its `@State`. Its transitions are computed from the source's, so no use case writes them twice; the sequence page marks them "(turunan)". Entity boxes are ordered by searching for the fewest bridges (every order for a few boxes, neighbour swaps for many), once per set of entities, so folding a box never moves the others.

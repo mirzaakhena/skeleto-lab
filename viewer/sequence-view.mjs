@@ -1,5 +1,5 @@
 // View 4: the sequence of every use case: who calls it, which gateways it calls in the order they are written, and the state it leaves behind.
-import { actorLabel, readApp } from "./read.mjs";
+import { actorLabel, readApp, transitionsOf } from "./read.mjs";
 import { baseCss } from "./style.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -16,7 +16,11 @@ const gatewayOf = (useCase, param) => {
   return gateway;
 };
 
-const outcome = (useCase) => (useCase.data.transitions ?? []).map((t) => `${t.state}: ${t.from === null || t.from === undefined ? "(lahir)" : [].concat(t.from).join("/")} → ${t.to}`).join("; ");
+const derivedEffects = app.states.filter((st) => st.data.derivedFrom !== undefined).flatMap((st) => transitionsOf(app, st).list.filter((t) => t.useCase !== undefined).map((t) => ({ ...t, state: st.name })));
+const outcome = (useCase) => [
+  ...(useCase.data.transitions ?? []).map((t) => `${t.state}: ${t.from === null || t.from === undefined ? "(lahir)" : [].concat(t.from).join("/")} → ${t.to}`),
+  ...derivedEffects.filter((t) => t.useCase === useCase.name).map((t) => `${t.state}: ${t.from} → ${t.to} (turunan)`),
+].join("; ");
 
 function sequence(useCase) {
   const used = [];
