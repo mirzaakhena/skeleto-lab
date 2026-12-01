@@ -252,9 +252,9 @@ function stepOf(stmt, used) {
  * an inner call finishes before the call it is an argument of, so they are ordered by where they end. Nested functions are not followed.
  */
 function dependencyCalls(node, params, domainNames) {
-  const inNestedFunction = (call) => { for (let at = call.getParent(); at !== undefined && at !== node; at = at.getParent()) if (["ArrowFunction", "FunctionExpression"].includes(at.getKindName())) return true; return false; };
+  const inNestedFunction = (call) => { if (call === node) return false; for (let at = call.getParent(); at !== undefined && at !== node; at = at.getParent()) if (["ArrowFunction", "FunctionExpression"].includes(at.getKindName())) return true; return false; };
   const found = [];
-  for (const call of node.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of [...(node.getKindName() === "CallExpression" ? [node] : []), ...node.getDescendantsOfKind(SyntaxKind.CallExpression)]) { // the node may itself be the call, as in `switch (stageOf(x))`
     if (inNestedFunction(call)) continue;
     const callee = call.getExpression();
     if (callee.getKindName() === "PropertyAccessExpression" && params.includes(callee.getExpression().getText())) found.push({ call, node: { kind: "call", param: callee.getExpression().getText(), method: callee.getName(), line: call.getStartLineNumber() } });
@@ -297,7 +297,28 @@ function flowOf(statements, params, used, depth, domainNames) {
     else if (kind === "BreakStatement") nodes.push({ kind: "jump", text: step ?? "keluar dari perulangan" });
     else if (kind === "Block") nodes.push(...flowOf(stmt.getStatements(), params, used, depth, domainNames));
     else if (kind === "TryStatement") {
-      nodes.push(...flowOf(stmt.getTryBlock().getStatements(), params, used, depth, domainNames), ...(stmt.getCatchClause() ? flowOf(stmt.getCatchClause().getBlock().getStatements(), params, used, depth, domainNames) : []), ...(stmt.getFinallyBlock() ? flowOf(stmt.getFinallyBlock().getStatements(), params, used, depth, domainNames) : []));
+      // try/catch is a frame with two branches; a try with only a finally is just its statements, followed by the finally
+      const tried = flowOf(stmt.getTryBlock().getStatements(), params, used, depth + 1, domainNames);
+      const caught = stmt.getCatchClause();
+      if (caught) nodes.push({ kind: "alt", frameKind: "try", branches: [{ label: step ?? "coba", body: tried }, { label: "jika gagal", body: flowOf(caught.getBlock().getStatements(), params, used, depth + 1, domainNames) }] });
+      else nodes.push(...tried);
+      if (stmt.getFinallyBlock()) nodes.push(...flowOf(stmt.getFinallyBlock().getStatements(), params, used, depth, domainNames));
+    } else if (kind === "SwitchStatement") {
+      // one branch per case; cases that fall through to the next share its branch; the `break` that ends a case is not a jump
+      const expr = squash(stmt.getExpression().getText(), 40);
+      nodes.push(...dependencyCalls(stmt.getExpression(), params, domainNames));
+      const branches = [];
+      let pending = [];
+      for (const clause of stmt.getClauses()) {
+        pending.push(clause.getKindName() === "DefaultClause" ? "selain itu" : `${branches.length === 0 && pending.length === 0 ? `${expr} = ` : ""}${squash(clause.getExpression().getText(), 30)}`); // the expression is named once, on the first case
+        const body = clause.getStatements().filter((x, i, all) => !(i === all.length - 1 && x.getKindName() === "BreakStatement"));
+        if (clause.getStatements().length === 0) continue;
+        branches.push({ label: pending.join(" atau "), body: flowOf(body, params, used, depth + 1, domainNames) });
+        pending = [];
+      }
+      if (pending.length > 0) branches.push({ label: pending.join(" atau "), body: [] });
+      if (step !== undefined && branches.length > 0) branches[0].label = `${step}: ${branches[0].label}`;
+      nodes.push({ kind: "alt", frameKind: "switch", branches });
     } else if (["ExpressionStatement", "VariableStatement", "ReturnStatement"].includes(kind)) {
       const calls = dependencyCalls(stmt, params, domainNames);
       if (calls.length > 0) calls.forEach((c, i) => nodes.push(i === 0 && step !== undefined ? { ...c, step } : c));
