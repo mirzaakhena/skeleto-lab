@@ -69,8 +69,10 @@ function drawEdge(edge, index, count, pos) {
     const top = a.y - H / 2, lift = 40 + index * 22;
     return `<g class="${cls}"><path d="M${a.x - 28},${top} C${a.x - 28},${top - lift} ${a.x + 28},${top - lift} ${a.x + 28},${top}" marker-end="url(#arrow)"/>${badge(edge.n, a.x, top - lift * 0.75 - 4)}</g>`;
   }
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len;
+  // The bend is measured against one fixed direction per pair, so edges in opposite directions bend to opposite sides instead of overlapping.
+  const [ca, cb] = edge.from < edge.to ? [a, b] : [b, a];
+  const len = Math.hypot(cb.x - ca.x, cb.y - ca.y) || 1;
+  const nx = -(cb.y - ca.y) / len, ny = (cb.x - ca.x) / len;
   const off = (index - (count - 1) / 2) * 46 + (count === 1 ? 0 : 0);
   const mx = (a.x + b.x) / 2 + nx * off, my = (a.y + b.y) / 2 + ny * off;
   const p1 = clip(a, { x: mx, y: my }), p2 = clip(b, { x: mx, y: my });
@@ -87,7 +89,7 @@ function page(state) {
   for (const m of state.members) if (m.title === "") warnings.push(`${state.name}.${m.name}: anggota tanpa judul (baris pertama JSDoc)`);
   const pos = layout(state, edges.filter((e) => names.has(e.to) && (e.from === null || names.has(e.from))));
   const groups = new Map();
-  edges.forEach((e) => { const key = `${e.from}>${e.to}`; groups.set(key, [...(groups.get(key) ?? []), e]); });
+  edges.forEach((e) => { const key = e.from === null || e.from === e.to ? `${e.from}>${e.to}` : [e.from, e.to].sort().join("|"); groups.set(key, [...(groups.get(key) ?? []), e]); });
   const svgEdges = [...groups.values()].flatMap((list) => list.map((e, i) => (pos.has(e.to) && (e.from === null || pos.has(e.from)) ? drawEdge(e, i, list.length, pos) : "")));
   const nodes = state.members.map((m) => {
     const p = pos.get(m.name);
