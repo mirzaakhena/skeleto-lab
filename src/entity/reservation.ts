@@ -23,8 +23,21 @@ export type Reservation = {
   readonly requestedAt: Date;
   readonly readyAt?: Date;
   readonly closedAt?: Date;
-  readonly closedAs?: "Cancelled" | "Fulfilled";
+  /** Cara reservasi ditutup */
+  readonly closedAs?: ClosedAs;
 };
+
+/**
+ * Cara reservasi ditutup
+ *
+ * Nilai yang disimpan ketika reservasi selesai, sebelum atau tanpa kedaluwarsa.
+ */
+export type ClosedAs =
+  /** Dibatalkan */
+  | "Cancelled"
+
+  /** Sudah diambil */
+  | "Fulfilled";
 
 /**
  * Tahap reservasi

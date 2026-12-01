@@ -26,6 +26,12 @@ function describe(jsDocs) {
   return splitDescription(jsDocs.map((doc) => doc.getDescription()).join("\n"));
 }
 
+/** Whether a type node is a union of string literals, such as `"A" | "B"`. */
+function isLiteralUnion(node) {
+  if (node === undefined || node.getKindName() !== "UnionType") return false;
+  return node.getTypeNodes().length > 1 && node.getTypeNodes().every((t) => t.getKindName() === "LiteralType" && t.getLiteral().getKindName() === "StringLiteral");
+}
+
 /** The members of a string-literal union, each with the JSDoc comment written before it. */
 function unionMembers(alias) {
   const node = alias.getTypeNode();
@@ -44,6 +50,7 @@ export function readApp(root) {
   project.addSourceFilesAtPaths(`${root}/**/*.ts`);
   const states = [];
   const entities = [];
+  const valueTypes = [];
   const useCases = [];
   const gateways = [];
   for (const file of project.getSourceFiles()) {
@@ -53,6 +60,12 @@ export function readApp(root) {
       const state = marker(docs, "State");
       if (state.present) states.push({ name: alias.getName(), file: path, ...describe(docs), data: state.value ?? {}, error: state.error, members: unionMembers(alias) });
     }
+    // A union of string literals without @State is a value type: a named set of values a field may hold.
+    for (const alias of file.getTypeAliases()) {
+      const docs = alias.getJsDocs();
+      if (marker(docs, "State").present || !isLiteralUnion(alias.getTypeNode())) continue;
+      valueTypes.push({ name: alias.getName(), file: path, ...describe(docs), members: unionMembers(alias) });
+    }
     for (const alias of file.getTypeAliases()) {
       const docs = alias.getJsDocs();
       const entity = marker(docs, "Entity");
@@ -61,7 +74,7 @@ export function readApp(root) {
       const fields = literal?.getKindName() === "TypeLiteral" ? literal.getMembers().filter((m) => m.getKindName() === "PropertySignature").map((m) => {
         const fieldDocs = m.getJsDocs();
         const ref = marker(fieldDocs, "Ref");
-        return { name: m.getName(), type: m.getTypeNode()?.getText() ?? "?", optional: m.hasQuestionToken(), ...describe(fieldDocs), ref: ref.present ? (ref.value ?? {}) : undefined, refError: ref.error };
+        return { name: m.getName(), type: m.getTypeNode()?.getText() ?? "?", inlineLiterals: isLiteralUnion(m.getTypeNode()), optional: m.hasQuestionToken(), ...describe(fieldDocs), ref: ref.present ? (ref.value ?? {}) : undefined, refError: ref.error };
       }) : [];
       entities.push({ name: alias.getName(), file: path, ...describe(docs), data: entity.value ?? {}, error: entity.error, fields });
     }
@@ -85,7 +98,7 @@ export function readApp(root) {
       gateways.push({ name: fn.getName(), file: path, ...describe(docs), data: gateway.value ?? {}, error: gateway.error, returns: fn.getReturnTypeNode()?.getText() ?? "?" });
     }
   }
-  return { states, entities, useCases, gateways };
+  return { states, entities, useCases, gateways, valueTypes };
 }
 
 const COMMENT = /^(\s*)\/\/\s*(Assumption|Recommendation|Decision|TechDebt)\s+(.*)$/;

@@ -26,7 +26,7 @@ export function renderDiagram(entities, relations, collapsed) {
         const y = HEAD + i * ROW + ROW / 2 + 4;
         const room = Math.max(6, Math.floor((W - 24 - (f.name.length + 1) * 7.4 - 10) / 6.2)); // what is left of the row after the field name
         const type = f.type.length > room ? `${f.type.slice(0, room - 1)}…` : f.type;
-        return `<text x="12" y="${y}" class="field ${f.ref ? "ref" : ""}">${esc(f.name)}${f.optional ? "?" : ""}</text><text x="${W - 12}" y="${y}" text-anchor="end" class="type">${esc(type)}<title>${esc(f.type)}</title></text>`;
+        return `<text x="12" y="${y}" class="field ${f.ref ? "ref" : ""}">${esc(f.name)}${f.optional ? "?" : ""}</text><text x="${W - 12}" y="${y}" text-anchor="end" class="type">${esc(type)}<title>${esc(f.values ? `${f.type}: ${f.values.join(", ")}` : f.type)}</title></text>`;
       }).join("");
     return `<g class="head"><rect x="0" y="0" width="${W}" height="${HEAD - 2}" rx="10" class="hit"/><text x="${W / 2}" y="20" text-anchor="middle" class="title">${esc(e.title || e.name)}</text><text x="${W / 2}" y="35" text-anchor="middle" class="id">${esc(e.name)}</text><text x="${W - 14}" y="22" text-anchor="end" class="fold">${folded ? "▸" : "▾"}</text></g><line x1="0" y1="${HEAD - 2}" x2="${W}" y2="${HEAD - 2}" class="sep"/>${rows}`;
   };
