@@ -9,3 +9,14 @@ A deliberately small library-loan app (3 entities, a few use cases) carries the 
 - `src/gateway`: `@Gateway {"system"}`.
 
 The display title of anything is the first line of its JSDoc.
+
+## Viewer prototype
+
+`npm run viewer` builds `viewer/out/index.html` and every view it links:
+
+- state map per `@State` type (`state-map.mjs`)
+- entities, fields, relations, invariants (`entity-view.mjs`; boxes fold)
+- sequence per use case (`sequence-view.mjs`; calls on gateways in written order, branches not followed)
+- queue waiting for the owner (`queue-view.mjs`; `// Assumption`, `// Recommendation`, `// TechDebt`, `// Decision`)
+
+`read.mjs` is the only file that knows TypeScript (ts-morph); the views take plain data. Open the output through a local web server, not `file://`.

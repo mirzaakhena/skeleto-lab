@@ -1,5 +1,5 @@
 // Reads the planned markers from TypeScript source. Only this file knows TypeScript; views take the plain data it returns.
-import { Project } from "ts-morph";
+import { Project, SyntaxKind } from "ts-morph";
 import { relative, resolve } from "node:path";
 
 /** The first line of a JSDoc description is the display title; the rest is the explanation (TEMUAN 21, item 9). */
@@ -45,6 +45,7 @@ export function readApp(root) {
   const states = [];
   const entities = [];
   const useCases = [];
+  const gateways = [];
   for (const file of project.getSourceFiles()) {
     const path = relative(resolve(root), file.getFilePath());
     for (const alias of file.getTypeAliases()) {
@@ -68,10 +69,23 @@ export function readApp(root) {
       const docs = fn.getJsDocs();
       const useCase = marker(docs, "UseCase");
       if (!useCase.present) continue;
-      useCases.push({ name: fn.getName(), file: path, ...describe(docs), data: useCase.value ?? {}, error: useCase.error, planned: /TechDebt Planned/.test(fn.getText()) });
+      const params = fn.getParameters().map((p) => ({ name: p.getName(), type: p.getTypeNode()?.getText() ?? "?" }));
+      // The calls a use case makes on its dependencies, in the order they are written (branches are not followed).
+      const calls = fn.getDescendantsOfKind(SyntaxKind.CallExpression)
+        .map((call) => ({ call, target: call.getExpression() }))
+        .filter(({ target }) => target.getKindName() === "PropertyAccessExpression" && params.some((p) => p.name === target.getExpression().getText()))
+        .sort((a, b) => a.call.getStart() - b.call.getStart())
+        .map(({ call, target }) => ({ param: target.getExpression().getText(), method: target.getName(), line: call.getStartLineNumber() }));
+      useCases.push({ name: fn.getName(), file: path, ...describe(docs), data: useCase.value ?? {}, error: useCase.error, planned: /TechDebt Planned/.test(fn.getText()), params, calls });
+    }
+    for (const fn of file.getFunctions()) {
+      const docs = fn.getJsDocs();
+      const gateway = marker(docs, "Gateway");
+      if (!gateway.present) continue;
+      gateways.push({ name: fn.getName(), file: path, ...describe(docs), data: gateway.value ?? {}, error: gateway.error, returns: fn.getReturnTypeNode()?.getText() ?? "?" });
     }
   }
-  return { states, entities, useCases };
+  return { states, entities, useCases, gateways };
 }
 
 const COMMENT = /^(\s*)\/\/\s*(Assumption|Recommendation|Decision|TechDebt)\s+(.*)$/;

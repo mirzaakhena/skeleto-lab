@@ -5,7 +5,8 @@
   "description": "Experimental small library-loan app that exercises Skeleto's planned markers and a prototype viewer",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "viewer": "node viewer/build.mjs src viewer/out"
   },
   "devDependencies": {
     "ts-morph": "^28.0.0",
