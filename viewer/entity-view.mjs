@@ -1,13 +1,14 @@
 // View 2: the entities of the app, their fields, the relations between them (@Ref), the rules they keep (invariants), and the states they own.
 import { readApp } from "./read.mjs";
 import { baseCss } from "./style.mjs";
+import { readFileSync } from "node:fs";
+import { renderDiagram } from "./diagram.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const [root = "src", outDir = "viewer/out"] = process.argv.slice(2);
 const app = readApp(root);
 const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const warnings = [];
-const W = 220, GAP = 130, PAD = 40;
 
 const byName = new Map(app.entities.map((e) => [e.name, e]));
 const relations = [];
@@ -22,43 +23,6 @@ for (const entity of app.entities) {
   }
 }
 for (const state of app.states) if (!byName.has(state.data.entity)) warnings.push(`${state.name}: @State menyebut entity "${state.data.entity}" yang tidak ada`);
-
-/** The entity with most outgoing relations sits in the middle, so arrows stay short and rarely cross. */
-function order() {
-  const degree = (name) => relations.filter((r) => r.from === name).length;
-  const sorted = [...app.entities].sort((a, b) => degree(b.name) - degree(a.name));
-  const out = [];
-  sorted.forEach((entity, i) => (i % 2 === 0 ? out.push(entity) : out.unshift(entity)));
-  return out;
-}
-
-const ROW = 22, HEAD = 46;
-const boxHeight = (entity) => HEAD + Math.max(1, entity.fields.length) * ROW + 8;
-
-/** ER-style boxes: the fields are listed in the box, and a relation leaves from the row of its @Ref field. */
-function diagram() {
-  const list = order();
-  const pos = new Map(list.map((e, i) => [e.name, { x: PAD + i * (W + GAP) + W / 2, top: PAD, h: boxHeight(e), entity: e }]));
-  const arrows = relations.map((r) => {
-    const a = pos.get(r.from), b = pos.get(r.to);
-    const row = a.entity.fields.findIndex((f) => f.name === r.field);
-    const dir = b.x > a.x ? 1 : -1;
-    const y1 = a.top + HEAD + row * ROW + ROW / 2, y2 = b.top + HEAD / 2;
-    const x1 = a.x + dir * (W / 2), x2 = b.x - dir * (W / 2 + 3);
-    const mx = (x1 + x2) / 2;
-    return `<g class="edge"><path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" marker-end="url(#arrow)"/><circle cx="${x1}" cy="${y1}" r="3.5" class="dot"/></g>`;
-  });
-  const boxes = list.map((e) => {
-    const p = pos.get(e.name), left = p.x - W / 2;
-    const rows = e.fields.map((f, i) => {
-      const y = p.top + HEAD + i * ROW + ROW / 2 + 4;
-      return `<text x="${left + 12}" y="${y}" class="field ${f.ref ? "ref" : ""}">${esc(f.name)}${f.optional ? "?" : ""}</text><text x="${left + W - 12}" y="${y}" text-anchor="end" class="type">${esc(f.type)}</text>`;
-    }).join("");
-    return `<g class="node"><rect x="${left}" y="${p.top}" width="${W}" height="${p.h}" rx="10"/><text x="${p.x}" y="${p.top + 20}" text-anchor="middle" class="title">${esc(e.title || e.name)}</text><text x="${p.x}" y="${p.top + 35}" text-anchor="middle" class="id">${esc(e.name)}</text><line x1="${left}" y1="${p.top + HEAD - 2}" x2="${left + W}" y2="${p.top + HEAD - 2}" class="sep"/>${rows}</g>`;
-  });
-  const width = PAD * 2 + list.length * W + (list.length - 1) * GAP, height = PAD * 2 + Math.max(...list.map(boxHeight));
-  return `<div class="canvas"><svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Relasi antar entity"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>${arrows.join("")}${boxes.join("")}</svg></div>`;
-}
 
 function card(entity) {
   const refsIn = relations.filter((r) => r.to === entity.name);
@@ -75,9 +39,24 @@ function card(entity) {
 ${rules ? `<h3>Aturan yang dijaga</h3><ul>${rules}</ul>` : ""}${states ? `<h3>Keadaan</h3><ul>${states}</ul>` : ""}${usedBy ? `<h3>Dirujuk oleh</h3><ul>${usedBy}</ul>` : ""}</section>`;
 }
 
+const FOLD_ABOVE = 10; // a box with more fields than this starts folded
+const slim = app.entities.map((e) => ({ name: e.name, title: e.title, fields: e.fields.map((f) => ({ name: f.name, type: f.type, optional: f.optional, ref: f.ref !== undefined })) }));
+const renderSource = readFileSync(new URL("./diagram.mjs", import.meta.url), "utf8").replace("export function", "function");
+const initial = app.entities.filter((e) => e.fields.length > FOLD_ABOVE).map((e) => e.name);
+const controls = `<p class="tools"><button data-all="open">Buka semua</button> <button data-all="fold">Lipat semua</button> <span class="muted">Klik judul entity untuk melipat atau membuka.</span></p><div class="canvas" id="diagram"></div>
+<script>${renderSource}
+const entities = ${JSON.stringify(slim).replace(/</g, "\\u003c")}, relations = ${JSON.stringify(relations)};
+let folded = ${JSON.stringify(initial)};
+const canvas = document.getElementById("diagram");
+const draw = () => { canvas.innerHTML = renderDiagram(entities, relations, folded); };
+canvas.addEventListener("click", (event) => { const node = event.target.closest(".node"); if (node === null) return; const name = node.dataset.entity; folded = folded.includes(name) ? folded.filter((n) => n !== name) : [...folded, name]; draw(); });
+document.querySelectorAll("[data-all]").forEach((b) => b.addEventListener("click", () => { folded = b.dataset.all === "fold" ? entities.map((e) => e.name) : []; draw(); }));
+draw();
+</script>`;
+
 const css = `${baseCss}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:14px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
-.edge path{fill:none;stroke:var(--accent);stroke-width:1.8}.edge .dot{fill:var(--accent)}.node .sep{stroke:var(--line)}.node .field{font:12px ui-monospace,monospace}.node .field.ref{fill:var(--accent);font-weight:700}.node .type{font:11px ui-monospace,monospace;fill:var(--muted)}.muted{color:var(--muted)}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
-const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entity</title><style>${css}</style></head><body><main><h1>Entity</h1><p class="sub">${app.entities.length} entity dan relasinya, dibaca dari kode.</p>${diagram()}${app.entities.map(card).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</main></body></html>`;
+.edge path{fill:none;stroke:var(--accent);stroke-width:1.8}.edge .dot{fill:var(--accent)}.node .sep{stroke:var(--line)}.node .field{font:12px ui-monospace,monospace}.node .field.ref{fill:var(--accent);font-weight:700}.node .type{font:11px ui-monospace,monospace;fill:var(--muted)}.muted{color:var(--muted)}.tools{margin:0 0 8px}button{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:3px 12px;cursor:pointer}.node .head{cursor:pointer}.node .hit{fill:transparent;stroke:none}.node .fold{fill:var(--muted);font-size:13px}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
+const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entity</title><style>${css}</style></head><body><main><h1>Entity</h1><p class="sub">${app.entities.length} entity dan relasinya, dibaca dari kode.</p>${controls}${app.entities.map(card).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</main></body></html>`;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/entities.html`, html);
 console.log(`${outDir}/entities.html: ${app.entities.length} entity, ${relations.length} relasi`);

@@ -73,3 +73,42 @@ export function readApp(root) {
   }
   return { states, entities, useCases };
 }
+
+const COMMENT = /^(\s*)\/\/\s*(Assumption|Recommendation|Decision|TechDebt)\s+(.*)$/;
+
+/**
+ * The comment markers of the plan: `// Assumption|Recommendation|Decision <id>: text`, and the debts
+ * `// TechDebt <id>: question`, `// TechDebt Planned <layer>: reason`, `// TechDebt Shortcut: reason`.
+ * Only the first line of a comment is read; a marker is one line.
+ */
+export function readMarkers(root) {
+  const project = new Project({ skipAddingFilesFromTsConfig: true });
+  project.addSourceFilesAtPaths(`${root}/**/*.ts`);
+  const markers = [];
+  const mentions = new Map();
+  for (const file of project.getSourceFiles()) {
+    const path = relative(resolve(root), file.getFilePath());
+    const lines = file.getFullText().split("\n");
+    lines.forEach((line, index) => {
+      for (const id of line.match(/\b\d{12}\b/g) ?? []) mentions.set(id, [...(mentions.get(id) ?? []), { file: path, line: index + 1 }]);
+      const match = COMMENT.exec(line);
+      if (match === null) return;
+      const [, , kind, rest] = match;
+      const pos = file.compilerNode.getPositionOfLineAndCharacter(index, line.length);
+      const node = file.getDescendantAtPos(pos);
+      const owner = node?.getAncestors().find((a) => ["FunctionDeclaration", "TypeAliasDeclaration"].includes(a.getKindName()));
+      const where = { file: path, line: index + 1, owner: owner?.getName?.() };
+      if (kind === "TechDebt") {
+        const planned = /^Planned\s+(\S+?):\s*(.*)$/.exec(rest), shortcut = /^Shortcut:\s*(.*)$/.exec(rest), gap = /^(\S+?):\s*(.*)$/.exec(rest);
+        if (planned) markers.push({ kind: "Planned", layer: planned[1], text: planned[2], ...where });
+        else if (shortcut) markers.push({ kind: "Shortcut", text: shortcut[1], ...where });
+        else if (gap) markers.push({ kind: "Gap", id: gap[1], text: gap[2], ...where });
+        else markers.push({ kind: "Malformed", text: rest, ...where });
+      } else {
+        const m = /^(\S+?):\s*(.*)$/.exec(rest);
+        markers.push(m ? { kind, id: m[1], text: m[2], ...where } : { kind: "Malformed", text: `${kind} ${rest}`, ...where });
+      }
+    });
+  }
+  return { markers, mentions };
+}
