@@ -2,6 +2,7 @@
 // Layout and wiring are in wires.mjs (ported from scenario-explorer); this file turns the code's data into that model.
 import { readApp, transitionsOf } from "./read.mjs";
 import { baseCss, wireCss, focusScript, panZoomScript } from "./style.mjs";
+import { navBar } from "./nav.mjs";
 import { renderStateDiagram } from "./wires.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -95,7 +96,7 @@ function page(state) {
   const css = `${baseCss}${wireCss}
 .legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:13px;margin:16px 0}.legend i{display:inline-block;width:22px;border-top:3px solid;vertical-align:middle;margin-right:6px}
 .muted{color:var(--muted)}`;
-  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(state.title)}</title><style>${css}</style></head><body><main><h1>${esc(state.title)}</h1><p class="sub">${esc(state.description)} · milik <b>${esc(state.data.entity ?? "?")}</b> · dibaca dari <code>${esc(state.file)}</code></p>
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(state.title)}</title><style>${css}</style></head><body>${navBar(root, app, state.name)}<main><h1>${esc(state.title)}</h1><p class="sub">${esc(state.description)} · milik <b>${esc(state.data.entity ?? "?")}</b> · dibaca dari <code>${esc(state.file)}</code></p>
 <div class="canvas"><div class="stage">${svg}</div></div>
 <div class="legend"><span><i style="color:var(--k-main)"></i>jalur utama</span><span><i style="color:var(--k-use)"></i>transisi lain</span><span><i style="color:var(--k-timed);border-top-style:dashed"></i>karena waktu (Sistem)</span><span><i style="color:var(--k-planned);border-top-style:dotted"></i>belum dibangun</span><span>angka pada garis = nomor di tabel (0 = kelahiran, ↺ = tetap di keadaan yang sama) · arahkan kursor ke keadaan untuk menyorot jalurnya · seret untuk menggeser, +/− atau cubit untuk zoom</span></div>
 <h2>Transisi</h2><table><thead><tr><th>#</th><th>Dari</th><th>Ke</th><th>Aktor</th><th>Use case atau sebab</th></tr></thead><tbody>${rows}</tbody></table>

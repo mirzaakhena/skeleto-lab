@@ -1,6 +1,7 @@
 // View 2: the entities of the app, their fields, the relations between them (@Ref), the rules they keep (invariants), and the states they own.
 import { readApp } from "./read.mjs";
 import { baseCss, wireCss, focusScript, panZoomScript } from "./style.mjs";
+import { navBar } from "./nav.mjs";
 import { readFileSync } from "node:fs";
 import { renderDiagram } from "./diagram.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -76,7 +77,7 @@ ${panZoomScript}
 
 const css = `${baseCss}${wireCss}.snode .title{font:700 14px system-ui,sans-serif;text-anchor:middle}.snode .id{fill:var(--muted);font-size:11px}.snode .sep{stroke:var(--line)}.snode .field{font:12px ui-monospace,monospace}.snode .field.ref{fill:var(--k-use);font-weight:700}.snode .type{font:11px ui-monospace,monospace;fill:var(--muted)}.snode .fold{fill:var(--muted);font-size:13px}.snode .head{cursor:pointer}.snode .hit{fill:transparent;stroke:none}
 .muted{color:var(--muted)}.tools{margin:0 0 8px}button{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:3px 12px;cursor:pointer}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
-const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entity</title><style>${css}</style></head><body><main><h1>Entity</h1><p class="sub">${app.entities.length} entity dan relasinya, dibaca dari kode.</p>${controls}${app.entities.map(card).join("")}${valueTypesSection()}${errors.length ? `<h2 class="warn">Kesalahan</h2><ul>${errors.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</main></body></html>`;
+const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entity</title><style>${css}</style></head><body>${navBar(root, app, "entities")}<main><h1>Entity</h1><p class="sub">${app.entities.length} entity dan relasinya, dibaca dari kode.</p>${controls}${app.entities.map(card).join("")}${valueTypesSection()}${errors.length ? `<h2 class="warn">Kesalahan</h2><ul>${errors.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</main></body></html>`;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/entities.html`, html);
 console.log(`${outDir}/entities.html: ${app.entities.length} entity, ${relations.length} relasi`);

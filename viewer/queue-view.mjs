@@ -1,6 +1,7 @@
 // View 3: what waits for the owner (open assumptions, recommendations, gaps), the debts that are counted, and the decisions with who refers to them.
 import { readApp, readMarkers } from "./read.mjs";
 import { baseCss } from "./style.mjs";
+import { navBar } from "./nav.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const [root = "src", outDir = "viewer/out"] = process.argv.slice(2);
@@ -39,7 +40,7 @@ const table = (head, body) => `<table><thead><tr><th>Id</th><th>${head}</th><th>
 const section = (title, list, body) => (list.length === 0 ? "" : `<h2>${title} <span class="muted">${list.length}</span></h2>${body}`);
 const layers = [...new Set(planned.map((m) => m.layer))];
 
-const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Antrean menunggu pemilik</title><style>${baseCss}.muted{color:var(--muted)}.summary{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 8px}.chip{border:1px solid var(--line);border-radius:999px;padding:4px 14px;background:var(--node)}.chip b{font-size:18px;margin-right:6px}.chip.hot{border-color:var(--timed)}</style></head><body><main>
+const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Antrean menunggu pemilik</title><style>${baseCss}.muted{color:var(--muted)}.summary{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 8px}.chip{border:1px solid var(--line);border-radius:999px;padding:4px 14px;background:var(--node)}.chip b{font-size:18px;margin-right:6px}.chip.hot{border-color:var(--timed)}</style></head><body>${navBar(root, app, "queue")}<main>
 <h1>Antrean menunggu pemilik</h1><p class="sub">Dibaca dari komentar di kode. Tidak ada daftar lain yang perlu dirawat.</p>
 <div class="summary"><span class="chip ${waiting ? "hot" : ""}"><b>${waiting}</b>menunggu pemilik</span><span class="chip"><b>${planned.length}</b>kerangka belum dibangun</span><span class="chip"><b>${shortcuts.length}</b>jalan pintas</span><span class="chip"><b>${decisions.length}</b>keputusan tercatat</span></div>
 ${section("Celah terbuka", gaps, table("Pertanyaan", rows(gaps)))}

@@ -7,6 +7,19 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}p.sub{color
 .canvas{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--node)}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px}dt{font-weight:600}dd{margin:0;color:var(--muted)}.warn{color:var(--timed)}code{font-size:13px}
+:root{--nav-h:48px}
+nav.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:2px;min-height:var(--nav-h);flex-wrap:wrap;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--line);font-size:14px}
+nav.top a,nav.top summary{color:var(--fg);text-decoration:none;padding:6px 12px;border-radius:8px;cursor:pointer;white-space:nowrap;list-style:none}
+nav.top summary::-webkit-details-marker{display:none}
+nav.top summary::after{content:" ▾";color:var(--muted)}
+nav.top a:hover,nav.top summary:hover{background:var(--line)}
+nav.top .brand{font-weight:700;margin-right:8px}
+nav.top a.on,nav.top details.on>summary{background:var(--line);font-weight:600}
+nav.top .pill{display:inline-block;margin-left:6px;min-width:18px;padding:0 6px;border-radius:9px;background:var(--timed);color:#fff;font-size:11px;font-weight:700;text-align:center}
+nav.top details{position:relative}
+nav.top details>div{position:absolute;top:calc(100% + 4px);left:0;min-width:240px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--node);box-shadow:0 6px 20px rgba(0,0,0,.12);display:flex;flex-direction:column}
+nav.top details>div a{display:block}
+section{scroll-margin-top:calc(var(--nav-h) + 70px)}
 `;
 
 /** The look of a wired diagram (wires.mjs): paper with a grid, boxes with a hard shadow, and the four wire kinds. */
