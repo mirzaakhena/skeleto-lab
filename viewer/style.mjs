@@ -96,3 +96,32 @@ export const panZoomScript = `
   };
   document.querySelectorAll(".canvas").forEach(init);
 })();`;
+
+/** The bar above one-at-a-time sections: previous, a picker, next. */
+export const pickBar = '<div class="pickbar"><button id="prev" title="Sebelumnya">←</button><select id="pick" title="Pilih"></select><button id="next" title="Berikutnya">→</button></div>';
+export const pickCss = `.pickbar{display:flex;gap:8px;align-items:center;margin:24px 0 8px}.pickbar select{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px;min-width:260px;max-width:420px}.pickbar button{font:inherit;border:1px solid var(--line);background:var(--node);color:var(--fg);border-radius:8px;padding:4px 10px;cursor:pointer}.pickbar button:disabled{opacity:.4;cursor:default}`;
+
+/**
+ * Shows one `section[data-pick]` at a time: the one named by the address (#Name), chosen from the picker, or stepped with the buttons.
+ * `window.pickSection(id)` picks one from elsewhere on the page (the diagram uses it). Runs in the page, so it is text.
+ */
+export const pickScript = `
+(() => {
+  const sections = [...document.querySelectorAll("section[data-pick]")], pick = document.getElementById("pick"), prev = document.getElementById("prev"), next = document.getElementById("next");
+  if (sections.length === 0 || pick === null) return;
+  const wanted = () => decodeURIComponent(location.hash.slice(1));
+  let current = sections.some((el) => el.id === wanted()) ? wanted() : sections[0].id;
+  pick.replaceChildren(...sections.map((el) => { const o = document.createElement("option"); o.value = el.id; o.textContent = el.dataset.title; return o; }));
+  const render = () => {
+    sections.forEach((el) => { el.hidden = el.id !== current; });
+    pick.value = current; const i = sections.findIndex((el) => el.id === current);
+    prev.disabled = i <= 0; next.disabled = i >= sections.length - 1;
+  };
+  const go = (id) => { if (id) location.hash = id; };
+  pick.addEventListener("input", () => go(pick.value));
+  prev.addEventListener("click", () => go(sections[sections.findIndex((el) => el.id === current) - 1]?.id));
+  next.addEventListener("click", () => go(sections[sections.findIndex((el) => el.id === current) + 1]?.id));
+  window.addEventListener("hashchange", () => { if (sections.some((el) => el.id === wanted())) { current = wanted(); render(); } });
+  window.pickSection = go;
+  render();
+})();`;
