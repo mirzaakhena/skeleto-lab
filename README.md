@@ -30,3 +30,7 @@ Inside a use case the sequence page follows the basic control flow read from the
 Calls on domain functions (plain top-level functions such as `approve(loan, now)` in an entity file) appear as purple messages to a lifeline named after the entity of that file, ordered so that an inner call comes before the call it is an argument of; the function's JSDoc is the tooltip. A checkbox hides them (a second diagram per use case is rendered for that).
 
 The Sequence entry in the top bar is a menu of every use case grouped by actor, and the page shows one use case at a time (previous/next, a picker, and the filters decide which ones can be picked), so nothing needs a long vertical scroll.
+
+## Published viewer
+
+Every push to `main` builds the viewer from `src/` and publishes it to GitHub Pages (`.github/workflows/pages.yml`): https://mirzaakhena.github.io/skeleto-lab/ . The pages are static and all links are relative, so they also work under a project path.
