@@ -7,7 +7,7 @@ const [root = "src", outDir = "viewer/out"] = process.argv.slice(2);
 const app = readApp(root);
 const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const warnings = [];
-const W = 170, H = 54, GAP = 150, PAD = 60;
+const W = 220, GAP = 130, PAD = 40;
 
 const byName = new Map(app.entities.map((e) => [e.name, e]));
 const relations = [];
@@ -32,21 +32,31 @@ function order() {
   return out;
 }
 
+const ROW = 22, HEAD = 46;
+const boxHeight = (entity) => HEAD + Math.max(1, entity.fields.length) * ROW + 8;
+
+/** ER-style boxes: the fields are listed in the box, and a relation leaves from the row of its @Ref field. */
 function diagram() {
   const list = order();
-  const pos = new Map(list.map((e, i) => [e.name, { x: PAD + i * (W + GAP) + W / 2, y: PAD + H / 2 + 30 }]));
-  const arrows = relations.map((r, i) => {
+  const pos = new Map(list.map((e, i) => [e.name, { x: PAD + i * (W + GAP) + W / 2, top: PAD, h: boxHeight(e), entity: e }]));
+  const arrows = relations.map((r) => {
     const a = pos.get(r.from), b = pos.get(r.to);
+    const row = a.entity.fields.findIndex((f) => f.name === r.field);
     const dir = b.x > a.x ? 1 : -1;
-    const lane = (i % 3 - 1) * 14;
-    const x1 = a.x + dir * (W / 2 + 2), x2 = b.x - dir * (W / 2 + 2), y = a.y + lane;
-    return `<g class="edge"><path d="M${x1},${y} L${x2},${y}" marker-end="url(#arrow)"/><text x="${(x1 + x2) / 2}" y="${y - 6}" text-anchor="middle">${esc(r.field)}</text></g>`;
+    const y1 = a.top + HEAD + row * ROW + ROW / 2, y2 = b.top + HEAD / 2;
+    const x1 = a.x + dir * (W / 2), x2 = b.x - dir * (W / 2 + 3);
+    const mx = (x1 + x2) / 2;
+    return `<g class="edge"><path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" marker-end="url(#arrow)"/><circle cx="${x1}" cy="${y1}" r="3.5" class="dot"/></g>`;
   });
   const boxes = list.map((e) => {
-    const p = pos.get(e.name);
-    return `<g class="node"><rect x="${p.x - W / 2}" y="${p.y - H / 2}" width="${W}" height="${H}" rx="10"/><text x="${p.x}" y="${p.y - 1}" text-anchor="middle" class="title">${esc(e.title || e.name)}</text><text x="${p.x}" y="${p.y + 16}" text-anchor="middle" class="id">${esc(e.name)}</text></g>`;
+    const p = pos.get(e.name), left = p.x - W / 2;
+    const rows = e.fields.map((f, i) => {
+      const y = p.top + HEAD + i * ROW + ROW / 2 + 4;
+      return `<text x="${left + 12}" y="${y}" class="field ${f.ref ? "ref" : ""}">${esc(f.name)}${f.optional ? "?" : ""}</text><text x="${left + W - 12}" y="${y}" text-anchor="end" class="type">${esc(f.type)}</text>`;
+    }).join("");
+    return `<g class="node"><rect x="${left}" y="${p.top}" width="${W}" height="${p.h}" rx="10"/><text x="${p.x}" y="${p.top + 20}" text-anchor="middle" class="title">${esc(e.title || e.name)}</text><text x="${p.x}" y="${p.top + 35}" text-anchor="middle" class="id">${esc(e.name)}</text><line x1="${left}" y1="${p.top + HEAD - 2}" x2="${left + W}" y2="${p.top + HEAD - 2}" class="sep"/>${rows}</g>`;
   });
-  const width = PAD * 2 + list.length * W + (list.length - 1) * GAP, height = PAD * 2 + H + 40;
+  const width = PAD * 2 + list.length * W + (list.length - 1) * GAP, height = PAD * 2 + Math.max(...list.map(boxHeight));
   return `<div class="canvas"><svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Relasi antar entity"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>${arrows.join("")}${boxes.join("")}</svg></div>`;
 }
 
@@ -66,7 +76,7 @@ ${rules ? `<h3>Aturan yang dijaga</h3><ul>${rules}</ul>` : ""}${states ? `<h3>Ke
 }
 
 const css = `${baseCss}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:14px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
-.edge path{fill:none;stroke:var(--accent);stroke-width:1.8}.edge text{fill:var(--accent)}.muted{color:var(--muted)}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
+.edge path{fill:none;stroke:var(--accent);stroke-width:1.8}.edge .dot{fill:var(--accent)}.node .sep{stroke:var(--line)}.node .field{font:12px ui-monospace,monospace}.node .field.ref{fill:var(--accent);font-weight:700}.node .type{font:11px ui-monospace,monospace;fill:var(--muted)}.muted{color:var(--muted)}h2 .id{font-size:13px;font-weight:400}h3{font-size:15px;margin:16px 0 4px}a{color:var(--accent)}section{margin-top:12px}`;
 const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Entity</title><style>${css}</style></head><body><main><h1>Entity</h1><p class="sub">${app.entities.length} entity dan relasinya, dibaca dari kode.</p>${diagram()}${app.entities.map(card).join("")}${warnings.length ? `<h2 class="warn">Peringatan</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</main></body></html>`;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/entities.html`, html);
