@@ -20,3 +20,5 @@ The display title of anything is the first line of its JSDoc.
 - queue waiting for the owner (`queue-view.mjs`; `// Assumption`, `// Recommendation`, `// TechDebt`, `// Decision`)
 
 `read.mjs` is the only file that knows TypeScript (ts-morph); the views take plain data. Open the output through a local web server, not `file://`.
+
+Diagrams (state map, entity relations) share `wires.mjs`, a port of scenario-explorer's circuit-board wiring. They fit the frame on load; drag to pan, `+`/`-` or ctrl/cmd + wheel to zoom, `pas` to fit again. A `@State` may declare `"phases": [{"title", "members"}]`; they become the column headers, and without them a column is the distance from the start.

@@ -21,7 +21,7 @@ export function renderDiagram(entities, relations, collapsed) {
   const body = (e) => {
     const folded = isFolded(e);
     const rows = folded
-      ? `<text x="12" y="${HEAD + 14}" class="type">${e.fields.length} field · klik judul untuk membuka</text>`
+      ? `<text x="12" y="${HEAD + 14}" class="type">${e.fields.length} field · klik untuk membuka</text>`
       : e.fields.map((f, i) => {
         const y = HEAD + i * ROW + ROW / 2 + 4;
         const room = Math.max(6, Math.floor((W - 24 - (f.name.length + 1) * 7.4 - 10) / 6.2)); // what is left of the row after the field name

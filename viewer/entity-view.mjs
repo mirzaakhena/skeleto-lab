@@ -1,6 +1,6 @@
 // View 2: the entities of the app, their fields, the relations between them (@Ref), the rules they keep (invariants), and the states they own.
 import { readApp } from "./read.mjs";
-import { baseCss, wireCss, focusScript } from "./style.mjs";
+import { baseCss, wireCss, focusScript, panZoomScript } from "./style.mjs";
 import { readFileSync } from "node:fs";
 import { renderDiagram } from "./diagram.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -44,16 +44,18 @@ const slim = app.entities.map((e) => ({ name: e.name, title: e.title, fields: e.
 const source = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8").replace(/^import .*$/gm, "").replace(/^export function/gm, "function");
 const renderSource = `${source("wires.mjs")}\n${source("diagram.mjs")}`;
 const initial = app.entities.filter((e) => e.fields.length > FOLD_ABOVE).map((e) => e.name);
-const controls = `<p class="tools"><button data-all="open">Buka semua</button> <button data-all="fold">Lipat semua</button> <span class="muted">Klik judul entity untuk melipat atau membuka.</span></p><div class="canvas" id="diagram"></div>
+const controls = `<p class="tools"><button data-all="open">Buka semua</button> <button data-all="fold">Lipat semua</button> <span class="muted">Klik judul entity untuk melipat atau membuka · seret untuk menggeser, +/− atau cubit untuk zoom.</span></p><div class="canvas" id="diagram"><div class="stage" id="stage"></div></div>
 <script>${renderSource}
 const entities = ${JSON.stringify(slim).replace(/</g, "\\u003c")}, relations = ${JSON.stringify(relations)};
 let folded = ${JSON.stringify(initial)};
 const canvas = document.getElementById("diagram");
-const draw = () => { canvas.innerHTML = renderDiagram(entities, relations, folded); };
+const stage = document.getElementById("stage");
+const draw = () => { stage.innerHTML = renderDiagram(entities, relations, folded); };
 canvas.addEventListener("click", (event) => { if (event.target.closest(".head") === null) return; const node = event.target.closest(".snode"); if (node === null) return; const name = node.dataset.key; folded = folded.includes(name) ? folded.filter((n) => n !== name) : [...folded, name]; draw(); });
 document.querySelectorAll("[data-all]").forEach((b) => b.addEventListener("click", () => { folded = b.dataset.all === "fold" ? entities.map((e) => e.name) : []; draw(); }));
 draw();
 ${focusScript}
+${panZoomScript}
 </script>`;
 
 const css = `${baseCss}${wireCss}.snode .title{font:700 14px system-ui,sans-serif;text-anchor:middle}.snode .id{fill:var(--muted);font-size:11px}.snode .sep{stroke:var(--line)}.snode .field{font:12px ui-monospace,monospace}.snode .field.ref{fill:var(--k-use);font-weight:700}.snode .type{font:11px ui-monospace,monospace;fill:var(--muted)}.snode .fold{fill:var(--muted);font-size:13px}.snode .head{cursor:pointer}.snode .hit{fill:transparent;stroke:none}

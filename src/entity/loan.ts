@@ -33,6 +33,11 @@ export type Loan = {
  *
  * @State {
  *   "entity": "Loan",
+ *   "phases": [
+ *     {"title": "Pengajuan", "members": ["Requested"]},
+ *     {"title": "Masa pinjam", "members": ["Borrowed", "Overdue"]},
+ *     {"title": "Selesai", "members": ["Returned"]}
+ *   ],
  *   "timed": [{"from": "Borrowed", "to": "Overdue", "when": "tanggal jatuh tempo terlewat tanpa pengembalian"}]
  * }
  */

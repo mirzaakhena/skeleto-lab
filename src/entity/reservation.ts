@@ -33,6 +33,11 @@ export type Reservation = {
  *
  * @State {
  *   "entity": "Reservation",
+ *   "phases": [
+ *     {"title": "Mengantre", "members": ["Waiting"]},
+ *     {"title": "Siap diambil", "members": ["Ready", "Expired"]},
+ *     {"title": "Ditutup", "members": ["Fulfilled", "Cancelled"]}
+ *   ],
  *   "timed": [{"from": "Ready", "to": "Expired", "when": "dua hari sejak siap diambil dan belum diambil"}]
  * }
  */
