@@ -43,6 +43,7 @@ export function readApp(root) {
   const project = new Project({ skipAddingFilesFromTsConfig: true });
   project.addSourceFilesAtPaths(`${root}/**/*.ts`);
   const states = [];
+  const entities = [];
   const useCases = [];
   for (const file of project.getSourceFiles()) {
     const path = relative(resolve(root), file.getFilePath());
@@ -51,6 +52,18 @@ export function readApp(root) {
       const state = marker(docs, "State");
       if (state.present) states.push({ name: alias.getName(), file: path, ...describe(docs), data: state.value ?? {}, error: state.error, members: unionMembers(alias) });
     }
+    for (const alias of file.getTypeAliases()) {
+      const docs = alias.getJsDocs();
+      const entity = marker(docs, "Entity");
+      if (!entity.present) continue;
+      const literal = alias.getTypeNode();
+      const fields = literal?.getKindName() === "TypeLiteral" ? literal.getMembers().filter((m) => m.getKindName() === "PropertySignature").map((m) => {
+        const fieldDocs = m.getJsDocs();
+        const ref = marker(fieldDocs, "Ref");
+        return { name: m.getName(), type: m.getTypeNode()?.getText() ?? "?", optional: m.hasQuestionToken(), ...describe(fieldDocs), ref: ref.present ? (ref.value ?? {}) : undefined, refError: ref.error };
+      }) : [];
+      entities.push({ name: alias.getName(), file: path, ...describe(docs), data: entity.value ?? {}, error: entity.error, fields });
+    }
     for (const fn of file.getFunctions()) {
       const docs = fn.getJsDocs();
       const useCase = marker(docs, "UseCase");
@@ -58,5 +71,5 @@ export function readApp(root) {
       useCases.push({ name: fn.getName(), file: path, ...describe(docs), data: useCase.value ?? {}, error: useCase.error, planned: /TechDebt Planned/.test(fn.getText()) });
     }
   }
-  return { states, useCases };
+  return { states, entities, useCases };
 }

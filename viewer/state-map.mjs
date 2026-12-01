@@ -1,5 +1,6 @@
 // View 1: the state map of one @State type, drawn from the code alone: members, use case transitions, and timed transitions.
 import { readApp } from "./read.mjs";
+import { baseCss } from "./style.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const [root = "src", outDir = "viewer/out"] = process.argv.slice(2);
@@ -95,17 +96,11 @@ function page(state) {
   });
   const maxX = Math.max(...[...pos.values()].map((p) => p.x)) + W / 2 + PAD, maxY = Math.max(...[...pos.values()].map((p) => p.y)) + H / 2 + PAD;
   const notes = state.members.filter((m) => m.description !== "").map((m) => `<dt>${esc(m.title)}</dt><dd>${esc(m.description)}</dd>`).join("");
-  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(state.title)}</title><style>
-:root{--bg:#fafaf8;--fg:#1d2733;--muted:#68717d;--node:#fff;--line:#c8cdd4;--accent:#1f6feb;--timed:#b45309;--plan:#8a8f98}
-@media (prefers-color-scheme:dark){:root{--bg:#14171c;--fg:#e6e9ee;--muted:#98a1ad;--node:#1c2129;--line:#3a4250;--accent:#6aa2ff;--timed:#f0a85c;--plan:#7a828d}}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}main{max-width:1200px;margin:0 auto;padding:24px 16px}
-h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--muted);margin:0 0 20px}.canvas{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--node)}
-svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:14px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(state.title)}</title><style>${baseCss}svg text{fill:var(--fg);font:12px system-ui,sans-serif}.node rect{fill:var(--node);stroke:var(--fg);stroke-width:1.4}.node .title{font-size:14px;font-weight:600}.node .id{fill:var(--muted);font-size:11px}
 .edge path{fill:none;stroke:var(--line);stroke-width:1.6}.edge.main path{stroke:var(--accent);stroke-width:2.4}
 .edge.timed path{stroke:var(--timed);stroke-dasharray:6 4}.edge.planned path{stroke:var(--plan);stroke-dasharray:2 4}
-.badge circle{fill:var(--node);stroke:currentColor}.badge text{font-size:11px;font-weight:700}.edge.main .badge{color:var(--accent)}.edge.timed .badge{color:var(--timed)}.edge.planned .badge{color:var(--plan)}.edge .badge{color:var(--muted)}.badge text{fill:currentColor}.birth{fill:var(--fg)}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600}.legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:13px;margin:16px 0}.legend b{color:var(--fg)}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px}dt{font-weight:600}dd{margin:0;color:var(--muted)}.warn{color:var(--timed)}
-</style></head><body><main><h1>${esc(state.title)}</h1><p class="sub">${esc(state.description)} · milik <b>${esc(state.data.entity ?? "?")}</b> · dibaca dari <code>${esc(state.file)}</code></p>
+.badge circle{fill:var(--node);stroke:currentColor}.badge text{font-size:11px;font-weight:700;fill:currentColor}.edge .badge{color:var(--muted)}.edge.main .badge{color:var(--accent)}.edge.timed .badge{color:var(--timed)}.edge.planned .badge{color:var(--plan)}
+.birth{fill:var(--fg)}.legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:13px;margin:16px 0}.legend b{color:var(--fg)}</style></head><body><main><h1>${esc(state.title)}</h1><p class="sub">${esc(state.description)} · milik <b>${esc(state.data.entity ?? "?")}</b> · dibaca dari <code>${esc(state.file)}</code></p>
 <div class="canvas"><svg viewBox="0 0 ${maxX} ${maxY}" width="${maxX}" height="${maxY}" role="img" aria-label="${esc(state.title)}"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>${svgEdges.join("")}${nodes.join("")}</svg></div>
 <div class="legend"><span><b style="color:var(--accent)">━</b> jalur utama</span><span>━ transisi lain</span><span><b style="color:var(--timed)">╍</b> karena waktu (Sistem)</span><span><b style="color:var(--plan)">┈</b> belum dibangun</span></div>
 <h2>Transisi</h2><table><thead><tr><th>#</th><th>Dari</th><th>Ke</th><th>Aktor</th><th>Use case atau sebab</th></tr></thead><tbody>${edges.map((e) => `<tr><td>${e.n}</td><td>${esc(e.from === null ? "(lahir)" : label(state, e.from))}</td><td>${esc(label(state, e.to))}</td><td>${esc(e.actor)}</td><td>${esc(e.label)}${e.planned ? " <i>(belum dibangun)</i>" : ""}${e.kind === "usecase" && e.main ? " · jalur utama" : ""}</td></tr>`).join("")}</tbody></table>
