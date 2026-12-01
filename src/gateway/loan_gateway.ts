@@ -16,6 +16,7 @@ export function implLoanGateway(): LoanGateway {
     async findLoan(id) { return loans.get(id); },
     async loansOfBook(bookId) { return [...loans.values()].filter((loan) => loan.bookId === bookId); },
     async saveLoan(loan) { loans.set(loan.id, loan); },
+    async returnedLateLoans() { return [...loans.values()].filter((loan) => loan.returnedAt !== undefined && loan.dueAt !== undefined && loan.returnedAt.getTime() > loan.dueAt.getTime()); },
   };
 }
 
@@ -24,4 +25,5 @@ export type LoanGateway = {
   findLoan(id: string): Promise<Loan | undefined>;
   loansOfBook(bookId: string): Promise<readonly Loan[]>;
   saveLoan(loan: Loan): Promise<void>;
+  returnedLateLoans(): Promise<readonly Loan[]>;
 };

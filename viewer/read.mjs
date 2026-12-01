@@ -89,7 +89,8 @@ export function readApp(root) {
         .filter(({ target }) => target.getKindName() === "PropertyAccessExpression" && params.some((p) => p.name === target.getExpression().getText()))
         .sort((a, b) => a.call.getStart() - b.call.getStart())
         .map(({ call, target }) => ({ param: target.getExpression().getText(), method: target.getName(), line: call.getStartLineNumber() }));
-      useCases.push({ name: fn.getName(), file: path, ...describe(docs), data: useCase.value ?? {}, error: useCase.error, planned: /TechDebt Planned/.test(fn.getText()), params, calls });
+      const { flow, unusedSteps } = flowOfUseCase(fn, params.map((p) => p.name));
+      useCases.push({ name: fn.getName(), file: path, ...describe(docs), data: useCase.value ?? {}, error: useCase.error, planned: /TechDebt Planned/.test(fn.getText()), params, calls, flow, unusedSteps });
     }
     for (const fn of file.getFunctions()) {
       const docs = fn.getJsDocs();
@@ -209,4 +210,92 @@ export function transitionsOf(app, state) {
     push({ ...t, from, to, label: t.label, via: source.name });
   }
   return { list, warnings };
+}
+
+// ---- the flow inside a use case: its basic control structure, read from the code, worded by `// Step:` comments ----
+
+const STEP_COMMENT = /^\/\/\s*Step:\s*(.*?)\s*$/;
+const squash = (text, max = 70) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+
+/**
+ * The `// Step: <words>` comment directly above a statement (no blank line between), or undefined.
+ * The structure always comes from the code; the comment only supplies the words a business reader would use for it.
+ */
+function stepOf(stmt, used) {
+  const text = stmt.getSourceFile().getFullText();
+  let boundary = stmt.getStart();
+  const ranges = stmt.getLeadingCommentRanges();
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const range = ranges[i];
+    if (/\n\s*\n/.test(text.slice(range.getEnd(), boundary))) return undefined; // a blank line: the comment is not about this statement
+    const m = STEP_COMMENT.exec(range.getText());
+    if (m !== null) { used.count++; return m[1]; }
+    boundary = range.getPos(); // other comments (Decision, TechDebt) may sit between the Step and its statement
+  }
+  return undefined;
+}
+
+/** Calls on the dependencies (`loans.findLoan(...)`) inside a node, in the order they are written; calls inside nested functions are not followed. */
+function dependencyCalls(node, params) {
+  const inNestedFunction = (call) => { for (let at = call.getParent(); at !== undefined && at !== node; at = at.getParent()) if (["ArrowFunction", "FunctionExpression"].includes(at.getKindName())) return true; return false; };
+  return node.getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter((call) => call.getExpression().getKindName() === "PropertyAccessExpression" && params.includes(call.getExpression().getExpression().getText()) && !inNestedFunction(call))
+    .sort((a, b) => a.getStart() - b.getStart())
+    .map((call) => ({ kind: "call", param: call.getExpression().getExpression().getText(), method: call.getExpression().getName(), line: call.getStartLineNumber() }));
+}
+
+const LOOPS = ["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoStatement"];
+
+function flowOf(statements, params, used, depth) {
+  const nodes = [];
+  for (const stmt of statements) {
+    const kind = stmt.getKindName();
+    const step = stepOf(stmt, used);
+    if (kind === "IfStatement") {
+      nodes.push(...dependencyCalls(stmt.getExpression(), params)); // the condition runs before either branch
+      const branches = [];
+      for (let cur = stmt, first = true; cur !== undefined;) {
+        const then = cur.getThenStatement();
+        const label = first ? step ?? squash(cur.getExpression().getText()) : stepOf(cur, used) ?? squash(cur.getExpression().getText());
+        const elseCalls = first ? [] : dependencyCalls(cur.getExpression(), params);
+        branches.push({ label, body: [...elseCalls, ...flowOf(then.getKindName() === "Block" ? then.getStatements() : [then], params, used, depth + 1)] });
+        first = false;
+        const other = cur.getElseStatement();
+        if (other === undefined) break;
+        if (other.getKindName() === "IfStatement") { cur = other; continue; }
+        branches.push({ label: "selain itu", body: flowOf(other.getKindName() === "Block" ? other.getStatements() : [other], params, used, depth + 1) });
+        break;
+      }
+      nodes.push({ kind: "alt", branches });
+    } else if (LOOPS.includes(kind)) {
+      const body = stmt.getStatement();
+      const header = squash(stmt.getText().slice(0, body.getStart() - stmt.getStart()));
+      nodes.push({ kind: "loop", label: step ?? header, body: [...dependencyCalls(stmt, params).filter((c) => c.line < body.getStartLineNumber()), ...flowOf(body.getKindName() === "Block" ? body.getStatements() : [body], params, used, depth + 1)] });
+    } else if (kind === "ThrowStatement") {
+      const arg = stmt.getExpression().getKindName() === "NewExpression" ? stmt.getExpression().getArguments()[0] : undefined;
+      nodes.push({ kind: "throw", text: step ?? `galat: ${arg ? squash(arg.getText().replace(/^[`"']|[`"']$/g, ""), 50) : squash(stmt.getExpression().getText(), 50)}` });
+    } else if (kind === "ContinueStatement") nodes.push({ kind: "jump", text: step ?? "lanjut ke berikutnya" });
+    else if (kind === "BreakStatement") nodes.push({ kind: "jump", text: step ?? "keluar dari perulangan" });
+    else if (kind === "Block") nodes.push(...flowOf(stmt.getStatements(), params, used, depth));
+    else if (kind === "TryStatement") {
+      nodes.push(...flowOf(stmt.getTryBlock().getStatements(), params, used, depth), ...(stmt.getCatchClause() ? flowOf(stmt.getCatchClause().getBlock().getStatements(), params, used, depth) : []), ...(stmt.getFinallyBlock() ? flowOf(stmt.getFinallyBlock().getStatements(), params, used, depth) : []));
+    } else if (["ExpressionStatement", "VariableStatement", "ReturnStatement"].includes(kind)) {
+      const calls = dependencyCalls(stmt, params);
+      if (calls.length > 0) calls.forEach((c, i) => nodes.push(i === 0 && step !== undefined ? { ...c, step } : c));
+      else if (step !== undefined) nodes.push({ kind: "note", text: step });
+      if (kind === "ReturnStatement" && depth > 0) nodes.push({ kind: "jump", text: "selesai" });
+    }
+  }
+  return nodes;
+}
+
+/** The flow of a use case: the statements of the function it returns. `unusedSteps` counts `// Step:` comments that did not land on a statement. */
+export function flowOfUseCase(fn, params) {
+  const returned = fn.getBody()?.getStatements().find((s) => s.getKindName() === "ReturnStatement" && ["ArrowFunction", "FunctionExpression"].includes(s.getExpression()?.getKindName()));
+  const inner = returned?.getExpression().getBody();
+  if (inner === undefined || inner.getKindName() !== "Block") return { flow: [], unusedSteps: 0 };
+  const used = { count: 0 };
+  const flow = flowOf(inner.getStatements(), params, used, 0);
+  const total = (fn.getText().match(/\/\/\s*Step:/g) ?? []).length;
+  return { flow, unusedSteps: total - used.count };
 }

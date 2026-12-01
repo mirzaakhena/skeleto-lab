@@ -16,11 +16,14 @@ export type ApproveLoan = (request: ApproveLoanRequest) => Promise<ApproveLoanRe
 export function implApproveLoan(loans: LoanGateway, reminders: ReminderGateway): ApproveLoan {
   return async ({ loanId, now }) => {
     const loan = await loans.findLoan(loanId);
+    // Step: Peminjaman harus ada
     if (loan === undefined) throw new Error(`loan ${loanId} does not exist`);
     // Recommendation 261201150004: Batasi 3 buku per anggota sekaligus, sama seperti perpustakaan umum lain. Menunggu keputusan pemilik atas 261201150003.
     // TechDebt 261201150003: Bolehkah satu anggota meminjam lebih dari 3 buku sekaligus? Belum diputuskan; sekarang tanpa batas.
+    // Step: Mulai masa pinjam dan hitung jatuh tempo
     const approved = approve(loan, now);
     await loans.saveLoan(approved);
+    // Step: Jadwalkan pengingat jatuh tempo
     await reminders.schedule(loanId, approved.dueAt as Date);
     return { loanId, stage: loanStageOf(approved, now), dueAt: approved.dueAt as Date };
   };

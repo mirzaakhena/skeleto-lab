@@ -16,11 +16,15 @@ export type AssessFine = (request: AssessFineRequest) => Promise<AssessFineRespo
 export function implAssessFine(loans: LoanGateway, fines: FineGateway): AssessFine {
   return async ({ fineId, loanId, now }) => {
     const loan = await loans.findLoan(loanId);
+    // Step: Peminjaman harus sudah dikembalikan
     if (loan === undefined || loan.returnedAt === undefined || loan.dueAt === undefined) throw new Error(`loan ${loanId} was not returned`);
+    // Step: Hitung hari keterlambatan
     const lateDays = Math.ceil((loan.returnedAt.getTime() - loan.dueAt.getTime()) / (24 * 3600 * 1000));
+    // Step: Yang dikembalikan tepat waktu tidak didenda
     if (lateDays <= 0) throw new Error(`loan ${loanId} was returned on time`);
     // TechDebt Shortcut: tarif denda tetap Rp1.000 per hari untuk semua buku.
     const fine = { id: fineId, loanId, memberId: loan.memberId, amount: lateDays * 1000, issuedAt: now };
+    // Step: Simpan denda
     await fines.saveFine(fine);
     return { fineId, status: fineStatusOf(fine), amount: fine.amount };
   };
