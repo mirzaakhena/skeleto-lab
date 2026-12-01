@@ -12,7 +12,7 @@ const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").
  */
 export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
   const showHeads = columns.some((c) => c.title !== "");
-  const COL_W = 220, COL_GAP = 250, ROW_GAP = 40, LEFT = 60, HEAD = showHeads ? 56 : 4, PORT_GAP = 24, R = 9, H = 5, INSET = 36;
+  const COL_W = 220, COL_GAP = 250, ROW_GAP = 40, LEFT = 60, HEAD = showHeads ? 56 : 4, PORT_GAP = 24, R = 9, H = 5, INSET = 36, NEAR = 8;
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const order = new Map(nodes.map((n, i) => [n.key, i]));
   const colOf = (key) => byKey.get(key).col;
@@ -106,7 +106,8 @@ export function renderStateDiagram({ nodes, edges: edgeList, columns }) {
     let n = 0;
     lanes.forEach((a, i) => { for (const st of a.stubs) for (let j = 0; j < lanes.length; j++) {
       if (j === i || (st.s === "L") !== (j < i)) continue;
-      if (st.y > lanes[j].lo + 1 && st.y < lanes[j].hi - 1) n++;
+      // a lane that ends within NEAR of this stub's height counts too: the two would run side by side and look like one wire
+      if (st.y > lanes[j].lo - NEAR && st.y < lanes[j].hi + NEAR) n++;
     } });
     return n;
   };
